@@ -6,7 +6,7 @@ from typing import Optional
 
 
 # BASE_DIR = Path(__file__).resolve().parent.parent
-BASE_DIR = "/"
+BASE_DIR = Path("/")
 APP_DIR = Path(__file__).resolve().parent
 VIEWS_DIR = APP_DIR / "views"
 STATIC_DIR = APP_DIR / "static"
