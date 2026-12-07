@@ -1,0 +1,102 @@
+/* VibeCut Studio — Friendly Dark-Glass NLE Styling */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(13, 17, 23, 0.75);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.75);
+}
+
+/* Studio Canvas Soft Dot Grid + Subtle Ambient Glow */
+.studio-canvas-bg {
+  background-color: #0b0e14;
+  background-image:
+    radial-gradient(circle at 50% 35%, rgba(34, 211, 238, 0.06), transparent 60%),
+    radial-gradient(rgba(148, 163, 184, 0.13) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+/* Friendly Keycap Hint */
+.studio-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: #67e8f9;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+/* Custom Range Sliders */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(51, 65, 85, 0.85);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #22d3ee;
+  border: 2px solid #0d1117;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: #67e8f9;
+}
+
+input[type="range"].studio-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Multi-height CapCut-style Audio Waveform Pattern */
+.audio-waveform-bg {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='28' viewBox='0 0 64 28'%3E%3Cg fill='%2334d399' fill-opacity='0.28'%3E%3Crect x='2' y='16' width='2' height='10' rx='1'/%3E%3Crect x='6' y='10' width='2' height='16' rx='1'/%3E%3Crect x='10' y='14' width='2' height='12' rx='1'/%3E%3Crect x='14' y='6' width='2' height='20' rx='1'/%3E%3Crect x='18' y='12' width='2' height='14' rx='1'/%3E%3Crect x='22' y='18' width='2' height='8' rx='1'/%3E%3Crect x='26' y='8' width='2' height='18' rx='1'/%3E%3Crect x='30' y='14' width='2' height='12' rx='1'/%3E%3Crect x='34' y='11' width='2' height='15' rx='1'/%3E%3Crect x='38' y='4' width='2' height='22' rx='1'/%3E%3Crect x='42' y='13' width='2' height='13' rx='1'/%3E%3Crect x='46' y='17' width='2' height='9' rx='1'/%3E%3Crect x='50' y='9' width='2' height='17' rx='1'/%3E%3Crect x='54' y='15' width='2' height='11' rx='1'/%3E%3Crect x='58' y='7' width='2' height='19' rx='1'/%3E%3Crect x='62' y='14' width='2' height='12' rx='1'/%3E%3C/g%3E%3C/svg%3E");
+  background-position: left bottom;
+  background-repeat: repeat-x;
+}
+
+/* Clip blocks & resize handles */
+.clip-block {
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.clip-resize-handle {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.clip-block:hover .clip-resize-handle,
+.clip-block.is-selected .clip-resize-handle {
+  opacity: 1;
+}
+
+.clip-block.drag-over-target {
+  box-shadow: -3px 0 0 0 #22d3ee;
+}

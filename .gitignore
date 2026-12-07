@@ -1,0 +1,7 @@
+/music
+/video
+/image
+/output
+/TUNE_LOOP.zip
+__pycache__/
+*.pyc

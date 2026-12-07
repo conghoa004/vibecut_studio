@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ page_title | default("Trình dựng Video") }} · VibeCut Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="/static/css/custom.css?v=20261210" />
+</head>
+<body class="h-screen overflow-hidden bg-[#0d1117] text-slate-100 antialiased selection:bg-cyan-500/30 flex flex-col">
+  <!-- Top Studio Header -->
+  <header class="h-14 shrink-0 border-b border-white/[0.08] bg-[#131823]/95 backdrop-blur-md px-4 flex items-center justify-between gap-3 z-20 shadow-sm">
+    <div class="flex items-center gap-3 min-w-0">
+      <a href="/" class="flex items-center gap-2.5 shrink-0 group">
+        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-500 shadow-lg shadow-cyan-500/20 ring-1 ring-white/25 group-hover:scale-105 transition">
+          <i class="fa-solid fa-clapperboard text-sm text-slate-950"></i>
+        </div>
+        <div class="hidden sm:block">
+          <span class="block text-sm font-bold tracking-tight text-white group-hover:text-cyan-300 transition leading-tight">VibeCut Studio</span>
+        </div>
+      </a>
+
+      <div class="h-5 w-px bg-white/[0.08] hidden md:block"></div>
+
+      <label class="hidden md:flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 px-3 py-1.5 focus-within:border-cyan-400/60 focus-within:ring-2 focus-within:ring-cyan-400/15 transition" title="Đặt tên cho dự án">
+        <i class="fa-solid fa-pen text-[10px] text-slate-400"></i>
+        <input id="project-name-input" type="text" value="Dự án Mới"
+               class="w-40 bg-transparent text-xs font-medium text-slate-100 placeholder-slate-500 focus:outline-none" />
+      </label>
+
+      {% if library.ffmpeg_available %}
+      <span class="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+        <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        Sẵn sàng xuất video
+      </span>
+      {% endif %}
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="hidden sm:flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 px-3 py-1.5 text-xs font-mono text-slate-300" title="Tổng thời lượng video">
+        <i class="fa-regular fa-clock text-cyan-400 text-xs"></i>
+        <span id="top-total-duration" class="text-white font-semibold">00:00:00</span>
+      </div>
+
+      <button type="button" id="btn-auto-fill"
+              class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 hover:border-indigo-400/60 active:scale-[0.98] transition"
+              title="Tự động ghép toàn bộ nhạc (/music) và ảnh/video nền vào dòng thời gian">
+        <i class="fa-solid fa-wand-magic-sparkles text-indigo-300"></i>
+        <span class="hidden sm:inline">Nạp nhanh Playlist</span>
+      </button>
+
+      <button type="button" id="btn-open-chapters"
+              class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700/90 hover:text-white active:scale-[0.98] transition"
+              title="Xem danh sách mốc thời gian bài hát cho YouTube">
+        <i class="fa-regular fa-file-lines text-slate-300"></i>
+        <span class="hidden sm:inline">Mục lục bài hát</span>
+      </button>
+
+      <button type="button" id="btn-open-outputs"
+              class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700/90 hover:text-white active:scale-[0.98] transition"
+              title="Xem các video và tệp Chapters đã xuất">
+        <i class="fa-solid fa-folder-open text-cyan-300"></i>
+        <span class="hidden sm:inline">Đã xuất (<span id="top-outputs-count">{{ outputs_count }}</span>)</span>
+      </button>
+
+      <button type="button" id="btn-open-export"
+              class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 px-4 py-1.5 text-xs font-bold text-slate-950 shadow-lg shadow-cyan-500/20 hover:brightness-110 active:scale-[0.98] transition">
+        <i class="fa-solid fa-arrow-up-from-bracket"></i>
+        <span>Xuất Video</span>
+      </button>
+    </div>
+  </header>
+
+  {% if not library.ffmpeg_available %}
+  <div class="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-xs text-amber-200 flex items-center gap-2">
+    <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+    <span>Chưa phát hiện FFmpeg để xuất video. Hãy chạy lệnh <code class="font-mono bg-slate-900 px-1.5 py-0.5 rounded">pip install imageio-ffmpeg</code> rồi khởi động lại.</span>
+  </div>
+  {% endif %}
+
+  <!-- Middle 3-Pane Studio -->
+  <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+    <!-- Left Rail + Tool Drawer -->
+    <aside class="w-full lg:w-[372px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#131823] flex flex-row min-h-0 max-h-64 lg:max-h-none">
+      <!-- Vertical Icon Rail -->
+      <div class="w-[74px] shrink-0 border-r border-white/[0.07] bg-[#0e121b] py-3 px-1.5 flex flex-col items-center gap-1.5">
+        <button type="button" data-bin-tab="media"
+                class="bin-tab-btn relative w-full py-2.5 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium bg-gradient-to-b from-cyan-500/20 to-indigo-500/15 text-cyan-300 border border-cyan-400/30 transition">
+          <span id="rail-count-media" class="hidden absolute top-1 right-1 rounded-full bg-cyan-500/20 px-1.5 text-[9px] font-mono text-cyan-200">0</span>
+          <i class="fa-solid fa-photo-film text-base"></i>
+          <span>Hình / Video</span>
+        </button>
+        <button type="button" data-bin-tab="audio"
+                class="bin-tab-btn relative w-full py-2.5 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium text-slate-400 border border-transparent hover:bg-white/[0.05] hover:text-white transition">
+          <span id="rail-count-audio" class="hidden absolute top-1 right-1 rounded-full bg-emerald-500/20 px-1.5 text-[9px] font-mono text-emerald-200">0</span>
+          <i class="fa-solid fa-music text-base"></i>
+          <span>Âm thanh</span>
+        </button>
+        <button type="button" data-bin-tab="text"
+                class="bin-tab-btn relative w-full py-2.5 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium text-slate-400 border border-transparent hover:bg-white/[0.05] hover:text-white transition">
+          <i class="fa-solid fa-font text-base"></i>
+          <span>Văn bản</span>
+        </button>
+        <button type="button" data-bin-tab="filters"
+                class="bin-tab-btn relative w-full py-2.5 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium text-slate-400 border border-transparent hover:bg-white/[0.05] hover:text-white transition">
+          <i class="fa-solid fa-wand-magic-sparkles text-base"></i>
+          <span>Bộ lọc màu</span>
+        </button>
+        <button type="button" data-bin-tab="upload"
+                class="bin-tab-btn relative w-full py-2.5 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium text-slate-400 border border-transparent hover:bg-white/[0.05] hover:text-white transition">
+          <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+          <span>Tải lên</span>
+        </button>
+      </div>
+
+      <!-- Tool Drawer Content -->
+      <div class="flex-1 min-w-0 flex flex-col min-h-0">
+        <div id="bin-header-bar" class="p-3 border-b border-white/[0.07] space-y-2.5 bg-[#151b28]/60">
+          <div id="bin-media-subtabs" class="grid grid-cols-2 gap-1 rounded-xl bg-[#0b0e14] p-1 border border-white/[0.06] text-xs">
+            <button type="button" data-media-sub="video" class="media-sub-btn rounded-lg bg-slate-800 py-1.5 font-semibold text-white shadow-sm">
+              <i class="fa-solid fa-film mr-1 text-indigo-300 text-[10px]"></i>Video
+            </button>
+            <button type="button" data-media-sub="image" class="media-sub-btn rounded-lg py-1.5 text-slate-400 hover:text-white">
+              <i class="fa-regular fa-image mr-1 text-teal-300 text-[10px]"></i>Ảnh tĩnh
+            </button>
+          </div>
+          <div id="bin-search-wrap" class="relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500"></i>
+            <input id="bin-search-input" type="text" placeholder="Tìm tên video, ảnh hoặc bài hát..."
+                   class="w-full rounded-xl border border-white/[0.08] bg-[#0b0e14]/90 pl-8 pr-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-cyan-400/60 focus:outline-none transition" />
+          </div>
+        </div>
+
+        <div id="bin-content" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+          <!-- Populated by editor.js -->
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Pane: Studio Dot-Grid Canvas Stage -->
+    <main class="flex-1 min-w-0 min-h-0 flex flex-col studio-canvas-bg">
+      <!-- Floating Top Stage Info Pill -->
+      <div class="pt-3 px-4 flex items-center justify-center pointer-events-none">
+        <div id="canvas-info-pill" class="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#131823]/90 backdrop-blur px-3.5 py-1 text-[11px] font-medium text-slate-300 shadow-lg">
+          <span class="h-2 w-2 rounded-full bg-cyan-400"></span>
+          <span id="canvas-info-text">16:9 · Khung hình xem trước</span>
+        </div>
+      </div>
+
+      <div id="preview-container" class="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden relative">
+        <div id="preview-stage-box"
+             class="relative bg-black rounded-2xl border border-white/[0.12] shadow-[0_24px_65px_-15px_rgba(0,0,0,0.9)] overflow-hidden flex items-center justify-center aspect-video max-h-full max-w-full w-full">
+          <video id="preview-video" class="hidden h-full w-full object-contain transition-transform" muted playsinline></video>
+          <img id="preview-image" class="hidden h-full w-full object-contain transition-transform" alt="Preview" />
+
+          <!-- Friendly Actionable Welcome State -->
+          <div id="preview-empty-state" class="text-center px-6 py-5 max-w-md space-y-4">
+            <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 via-sky-500/15 to-indigo-500/20 border border-cyan-400/25 text-cyan-300 shadow-lg">
+              <i class="fa-solid fa-clapperboard text-2xl"></i>
+            </div>
+            <div>
+              <p class="text-base font-bold text-white">Bắt đầu dựng video của bạn</p>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-300">
+                Chọn hình nền &amp; bài hát ở cột bên trái, hoặc để VibeCut tự động ghép nhanh toàn bộ thư viện cho bạn.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" id="empty-btn-auto-fill"
+                      class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md shadow-cyan-500/20 hover:brightness-110 transition">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>Nạp nhanh Playlist</span>
+              </button>
+              <button type="button" id="empty-btn-upload"
+                      class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-slate-800/80 px-3.5 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700 transition">
+                <i class="fa-solid fa-cloud-arrow-up text-cyan-300"></i>
+                <span>Tải nhạc / Video lên</span>
+              </button>
+            </div>
+            <div class="pt-1 flex items-center justify-center gap-3 text-[11px] text-slate-400">
+              <span><i class="fa-solid fa-1 text-cyan-400 mr-1"></i>Chọn nhạc &amp; nền</span>
+              <span class="text-slate-600">•</span>
+              <span><i class="fa-solid fa-2 text-indigo-400 mr-1"></i>Kéo cắt &amp; thêm chữ</span>
+              <span class="text-slate-600">•</span>
+              <span><i class="fa-solid fa-3 text-emerald-400 mr-1"></i>Xuất MP4</span>
+            </div>
+          </div>
+
+          <!-- Safe-zone Center Guide (visible while dragging text) -->
+          <div id="canvas-center-guide" class="hidden pointer-events-none absolute inset-0 border border-cyan-400/25">
+            <div class="absolute left-1/2 top-0 bottom-0 w-px bg-cyan-400/40"></div>
+            <div class="absolute top-1/2 left-0 right-0 h-px bg-cyan-400/40"></div>
+          </div>
+          <!-- Interactive Draggable Text Overlay Layer -->
+          <div id="preview-text-layer" class="absolute inset-0 overflow-hidden pointer-events-none"></div>
+        </div>
+      </div>
+
+      <audio id="preview-audio" class="hidden"></audio>
+
+      <!-- CapCut Transport Bar -->
+      <div class="h-13 shrink-0 border-t border-white/[0.08] bg-[#131823]/95 backdrop-blur px-4 py-2 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="font-mono text-xs bg-[#0b0e14] border border-white/[0.08] rounded-xl px-3 py-1.5 shadow-inner">
+            <span id="transport-current" class="text-cyan-300 font-semibold">00:00:00.0</span>
+            <span class="text-slate-600 mx-1">/</span>
+            <span id="transport-total" class="text-slate-400">00:00:00.0</span>
+          </div>
+          <div class="hidden xl:flex items-center rounded-xl border border-white/[0.08] bg-[#0b0e14] p-0.5 text-[11px] font-medium">
+            <button type="button" data-quick-ratio="16:9" class="quick-ratio-btn rounded-lg px-2.5 py-1 text-cyan-300 bg-slate-800" title="Video ngang YouTube">16:9</button>
+            <button type="button" data-quick-ratio="9:16" class="quick-ratio-btn rounded-lg px-2.5 py-1 text-slate-400 hover:text-white" title="Video dọc TikTok / Shorts">9:16</button>
+            <button type="button" data-quick-ratio="1:1" class="quick-ratio-btn rounded-lg px-2.5 py-1 text-slate-400 hover:text-white" title="Khung hình vuông">1:1</button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btn-seek-start" class="flex h-8 w-8 items-center justify-center rounded-xl text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Về đầu video">
+            <i class="fa-solid fa-backward-step text-xs"></i>
+          </button>
+          <button type="button" id="btn-step-back" class="flex h-8 w-8 items-center justify-center rounded-xl text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Lùi 1 giây">
+            <i class="fa-solid fa-chevron-left text-[11px]"></i>
+          </button>
+          <button type="button" id="btn-play-pause"
+                  class="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-cyan-300 to-cyan-500 text-slate-950 hover:brightness-110 active:scale-95 transition shadow-lg shadow-cyan-500/30"
+                  title="Phát / Tạm dừng (Phím Space)">
+            <i class="fa-solid fa-play text-xs ml-0.5"></i>
+          </button>
+          <button type="button" id="btn-step-fwd" class="flex h-8 w-8 items-center justify-center rounded-xl text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Tiến 1 giây">
+            <i class="fa-solid fa-chevron-right text-[11px]"></i>
+          </button>
+          <button type="button" id="btn-seek-end" class="flex h-8 w-8 items-center justify-center rounded-xl text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Tới cuối video">
+            <i class="fa-solid fa-forward-step text-xs"></i>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs text-slate-300">
+          <button type="button" id="btn-toggle-mute" class="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-white/[0.08] hover:text-white transition" title="Tắt / Bật âm thanh xem trước">
+            <i id="mute-icon" class="fa-solid fa-volume-high text-xs text-emerald-400"></i>
+          </button>
+          <span id="active-now-playing" class="hidden sm:inline truncate max-w-[160px] text-xs text-slate-300">Sẵn sàng phát</span>
+          <button type="button" id="btn-fullscreen-preview" class="flex h-8 w-8 items-center justify-center rounded-xl hover:bg-white/[0.08] hover:text-white transition" title="Mở rộng toàn màn hình">
+            <i class="fa-solid fa-expand text-xs"></i>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Pane: Inspector -->
+    <aside class="w-full lg:w-[336px] shrink-0 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#131823] flex flex-col min-h-0 max-h-64 lg:max-h-none">
+      <div class="px-4 py-3 border-b border-white/[0.07] bg-[#151b28]/60 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-300">
+            <i class="fa-solid fa-sliders text-xs"></i>
+          </span>
+          <h2 id="inspector-title" class="text-xs font-bold tracking-wide text-slate-100 truncate">Cài đặt Dự án</h2>
+        </div>
+        <button type="button" id="btn-deselect-clip" class="hidden shrink-0 inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/25 transition">
+          <i class="fa-solid fa-arrow-left text-[10px]"></i> Dự án
+        </button>
+      </div>
+      <div id="inspector-body" class="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 text-xs">
+        <!-- Populated by editor.js -->
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom Multi-Track Timeline -->
+  <section class="h-64 shrink-0 border-t border-white/[0.09] bg-[#0d1118] flex flex-col select-none">
+    <!-- Timeline Toolbar -->
+    <div class="h-11 shrink-0 border-b border-white/[0.07] bg-[#141a26] px-3.5 flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="btn-undo" disabled
+                class="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0e131d] text-slate-300 hover:bg-slate-800 disabled:opacity-35 transition"
+                title="Hoàn tác thao tác vừa rồi (Ctrl+Z)">
+          <i class="fa-solid fa-rotate-left text-xs"></i>
+        </button>
+        <button type="button" id="btn-redo" disabled
+                class="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0e131d] text-slate-300 hover:bg-slate-800 disabled:opacity-35 transition"
+                title="Làm lại thao tác (Ctrl+Y)">
+          <i class="fa-solid fa-rotate-right text-xs"></i>
+        </button>
+
+        <div class="h-5 w-px bg-white/[0.09] mx-1"></div>
+
+        <button type="button" id="btn-split-clip"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-slate-800/90 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 transition"
+                title="Chia đôi clip ngay tại vạch phát (Phím B)">
+          <i class="fa-solid fa-scissors text-cyan-400"></i>
+          <span>Cắt đôi</span>
+        </button>
+        <button type="button" id="btn-duplicate-clip"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-slate-800/90 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700 transition"
+                title="Nhân đôi clip đang chọn (Ctrl+D)">
+          <i class="fa-regular fa-clone text-indigo-300"></i>
+          <span class="hidden sm:inline">Nhân đôi</span>
+        </button>
+        <button type="button" id="btn-delete-clip"
+                class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-slate-800/90 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 hover:border-rose-500/40 transition"
+                title="Xóa clip đang chọn (Phím Delete)">
+          <i class="fa-regular fa-trash-can"></i>
+          <span class="hidden sm:inline">Xóa</span>
+        </button>
+
+        <label class="ml-2 hidden md:inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 px-3 py-1.5 text-xs text-slate-200 cursor-pointer hover:border-cyan-400/40 transition" title="Tự động kéo dài hoặc lặp hình nền sao cho vừa khớp tổng thời gian các bài nhạc">
+          <input id="chk-auto-fit-visual" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-cyan-500" />
+          <span>Tự lặp nền khớp nhạc</span>
+        </label>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button type="button" id="btn-clear-timeline" class="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-slate-400 hover:bg-rose-500/10 hover:text-rose-300 transition" title="Làm trống toàn bộ Timeline">
+          <i class="fa-solid fa-broom text-[11px]"></i>
+          <span class="hidden sm:inline">Dọn sạch</span>
+        </button>
+        <div class="flex items-center gap-1.5 border-l border-white/[0.08] pl-2.5">
+          <button type="button" id="btn-fit-zoom" class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Thu gọn vừa màn hình">
+            <i class="fa-solid fa-arrows-left-right-to-line text-cyan-400"></i>
+            <span class="hidden xl:inline">Vừa màn hình</span>
+          </button>
+          <button type="button" id="btn-zoom-out" class="rounded-lg p-1.5 text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Thu nhỏ (Ctrl + lăn xuống)">
+            <i class="fa-solid fa-magnifying-glass-minus text-xs"></i>
+          </button>
+          <input id="timeline-zoom" type="range" min="0" max="100" step="1" value="73" class="studio-slider w-24" title="Kéo để thu phóng Timeline (hoặc Ctrl + lăn chuột)" />
+          <button type="button" id="btn-zoom-in" class="rounded-lg p-1.5 text-slate-300 hover:bg-white/[0.08] hover:text-white transition" title="Phóng to (Ctrl + lăn lên)">
+            <i class="fa-solid fa-magnifying-glass-plus text-xs"></i>
+          </button>
+          <span id="timeline-zoom-label" class="hidden sm:inline-block min-w-[54px] text-center rounded-lg border border-white/[0.07] bg-[#0b0e14] px-1.5 py-0.5 font-mono text-[10px] text-cyan-300" title="Khoảng cách mỗi vạch thước">15s/ô</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tracks Area -->
+    <div class="flex-1 min-h-0 flex overflow-hidden">
+      <!-- Fixed Track Labels -->
+      <div class="w-32 shrink-0 border-r border-white/[0.08] bg-[#131823] flex flex-col">
+        <div class="h-7 border-b border-white/[0.07] px-3 flex items-center text-[10px] font-mono uppercase tracking-wider text-slate-400">Dòng thời gian</div>
+        <div class="h-11 border-b border-white/[0.05] px-3 flex items-center gap-2 text-xs text-amber-300 font-medium" title="Lớp chữ hiển thị trên video">
+          <span class="inline-flex h-5 w-5 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-500/25 text-[10px]"><i class="fa-solid fa-font"></i></span>
+          <span class="truncate">Chữ</span>
+        </div>
+        <div class="h-14 border-b border-white/[0.05] px-3 flex items-center gap-2 text-xs text-indigo-300 font-medium" title="Video hoặc Ảnh nền">
+          <span class="inline-flex h-5 w-5 items-center justify-center rounded-lg bg-indigo-500/15 border border-indigo-500/25 text-[10px]"><i class="fa-solid fa-film"></i></span>
+          <span class="truncate">Hình / Video</span>
+        </div>
+        <div class="h-14 px-3 flex items-center gap-2 text-xs text-emerald-300 font-medium" title="Danh sách nhạc phát nối tiếp">
+          <span class="inline-flex h-5 w-5 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[10px]"><i class="fa-solid fa-music"></i></span>
+          <span class="truncate">Nhạc nền</span>
+        </div>
+      </div>
+
+      <!-- Scrollable Tracks + Ruler + Playhead -->
+      <div id="timeline-scroll" class="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#0a0d13]">
+        <div id="timeline-canvas" class="relative min-w-full h-full">
+          <div id="timeline-ruler" class="h-7 border-b border-white/[0.07] bg-[#131823] relative cursor-pointer"></div>
+          <div id="track-text" class="h-11 border-b border-white/[0.05] relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
+          <div id="track-visual" class="h-14 border-b border-white/[0.05] relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
+          <div id="track-audio" class="h-14 relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
+
+          <!-- Glowing Playhead -->
+          <div id="timeline-playhead" class="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.85)]" style="left: 0px;">
+            <div id="playhead-handle" class="pointer-events-auto -ml-2 h-4 w-4 rounded-b-md bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.9)] flex items-center justify-center cursor-ew-resize">
+              <div class="h-1.5 w-0.5 bg-slate-950 rounded-full"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- YouTube Chapters Modal -->
+  <div id="editor-chapters-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-xl rounded-2xl border border-white/[0.12] bg-[#131823] p-5 shadow-2xl">
+      <div class="mb-3 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-regular fa-file-lines text-cyan-400"></i>
+            <span>Mục lục bài hát (YouTube Chapters)</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Sao chép danh sách này để dán vào phần mô tả video khi đăng YouTube.</p>
+        </div>
+        <button type="button" id="btn-close-chapters" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <textarea id="editor-chapters-text" readonly rows="12"
+                class="w-full rounded-xl border border-white/[0.09] bg-[#0b0e14] p-3.5 font-mono text-xs text-slate-200 focus:outline-none"></textarea>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" id="btn-copy-editor-chapters"
+                class="inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-300 transition">
+          <i class="fa-regular fa-copy"></i>
+          <span>Sao chép toàn bộ</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export & Render Monitor Modal -->
+  <div id="editor-export-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-2xl rounded-2xl border border-white/[0.12] bg-[#131823] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-clapperboard text-cyan-400"></i>
+            <span>Xuất Video MP4</span>
+          </h3>
+          <p id="export-summary-line" class="text-xs text-slate-400 mt-0.5">--</p>
+        </div>
+        <button type="button" id="btn-close-export" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+        <div>
+          <label class="mb-1.5 block font-medium text-slate-200">Tên tệp MP4 lưu về (/output)</label>
+          <input id="export-output-filename" type="text" value="final_playlist_video.mp4"
+                 class="w-full rounded-xl border border-white/[0.09] bg-[#0b0e14] px-3 py-2 text-white focus:border-cyan-400/60 focus:outline-none" />
+        </div>
+        <div>
+          <label class="mb-1.5 block font-medium text-slate-200">Chế độ xử lý</label>
+          <select id="export-video-mode" class="w-full rounded-xl border border-white/[0.09] bg-[#0b0e14] px-3 py-2 text-white focus:border-cyan-400/60 focus:outline-none">
+            <option value="copy">Nhanh (Giữ nguyên chất lượng gốc nếu không thêm hiệu ứng)</option>
+            <option value="reencode">Tiêu chuẩn H.264 (Áp dụng đầy đủ chữ, lọc màu &amp; hiệu ứng)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-white/[0.08] bg-[#0b0e14]/90 p-4 space-y-3">
+        <div class="flex items-center justify-between text-xs">
+          <span id="export-status-badge" class="rounded-full border border-slate-700 bg-slate-800 px-3 py-0.5 font-medium text-slate-200">Sẵn sàng</span>
+          <span id="export-pct" class="font-mono font-bold text-cyan-300">0.0%</span>
+        </div>
+        <div class="h-3 w-full overflow-hidden rounded-full bg-slate-900 border border-white/[0.07]">
+          <div id="export-progress-bar" class="h-full rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center text-[11px]">
+          <div class="rounded-xl bg-slate-900/90 border border-white/[0.05] p-2">
+            <span class="block text-slate-400">Đã xử lý</span>
+            <span id="export-processed" class="font-mono text-white">00:00:00</span>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-white/[0.05] p-2">
+            <span class="block text-slate-400">Tốc độ</span>
+            <span id="export-speed" class="font-mono text-amber-300">0x</span>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-white/[0.05] p-2">
+            <span class="block text-slate-400">Ước tính còn</span>
+            <span id="export-eta" class="font-mono text-white">--</span>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-white/[0.05] p-2">
+            <span class="block text-slate-400">Thời gian chạy</span>
+            <span id="export-elapsed" class="font-mono text-white">0s</span>
+          </div>
+        </div>
+
+        <div id="export-completed-links" class="hidden pt-1 flex flex-wrap gap-2">
+          <a id="export-dl-video" href="#" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400">
+            <i class="fa-solid fa-download"></i> Tải Video MP4
+          </a>
+          <a id="export-dl-chapters" href="#" class="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-slate-800">
+            <i class="fa-regular fa-file-lines"></i> Tải Mục lục .txt
+          </a>
+          <button type="button" id="btn-export-open-outputs" class="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
+            <span>Mở thư mục Đã xuất</span>
+            <i class="fa-solid fa-arrow-right text-[10px]"></i>
+          </button>
+        </div>
+
+        <pre id="export-logs" class="max-h-28 overflow-y-auto rounded-xl border border-white/[0.06] bg-black/75 p-2.5 font-mono text-[10px] text-slate-400">Nhấn "Bắt đầu Xuất Video" để ghép và xuất thành phẩm MP4...</pre>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button type="button" id="btn-cancel-export" class="hidden inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/25">
+          <i class="fa-solid fa-stop"></i> Hủy xuất
+        </button>
+        <button type="button" id="btn-start-export" class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-indigo-400 px-5 py-2 text-xs font-bold text-slate-950 hover:brightness-110 transition">
+          <i class="fa-solid fa-play"></i> Bắt đầu Xuất Video
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Outputs Manager Modal -->
+  <div id="editor-outputs-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-3xl rounded-2xl border border-white/[0.12] bg-[#131823] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-folder-open text-cyan-400"></i>
+            <span>Video &amp; Mục lục đã xuất (/output)</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Xem trước, sao chép mục lục bài hát, tải về máy hoặc xóa bớt tệp cũ.</p>
+        </div>
+        <button type="button" id="btn-close-outputs" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="outputs-modal-list" class="max-h-96 overflow-y-auto rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 divide-y divide-white/[0.06] text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Output Video Preview Modal -->
+  <div id="editor-video-preview-modal" class="fixed inset-0 z-[60] hidden flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-4xl rounded-2xl border border-white/[0.12] bg-[#131823] p-4 shadow-2xl">
+      <div class="mb-3 flex items-center justify-between">
+        <h3 id="output-video-preview-title" class="text-sm font-semibold text-white">Xem trước Video</h3>
+        <button type="button" id="btn-close-output-video" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="overflow-hidden rounded-xl bg-black aspect-video">
+        <video id="output-video-preview-player" controls class="h-full w-full"></video>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="pointer-events-none fixed bottom-5 right-5 z-[70] flex max-w-sm flex-col gap-2"></div>
+
+  <script id="initial-library-data" type="application/json">{{ library_json | safe }}</script>
+  <script id="initial-job-data" type="application/json">{{ job_json | safe }}</script>
+  <script id="editor-exts-data" type="application/json">{{ {"audio": audio_exts, "video": video_exts, "image": image_exts} | tojson }}</script>
+  <script src="/static/js/editor.js?v=20261210b"></script>
+</body>
+</html>
