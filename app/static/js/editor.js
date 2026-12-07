@@ -649,14 +649,55 @@
       </div>`;
   }
 
+  const uploadStates = {
+    audio: { active: false, phase: "", pct: 0, bytesText: "0 B", speedText: "0 MB/s" },
+    video: { active: false, phase: "", pct: 0, bytesText: "0 B", speedText: "0 MB/s" },
+    image: { active: false, phase: "", pct: 0, bytesText: "0 B", speedText: "0 MB/s" },
+  };
+
+  function hasAnyActiveUpload() {
+    return Object.values(uploadStates).some((s) => s.active);
+  }
+
+  function syncUploadCardDOM(kind) {
+    const st = uploadStates[kind];
+    const zone = document.getElementById(`ed-drop-${kind}`);
+    if (!st || !zone) return;
+
+    const statusEl = zone.querySelector(".upload-status-text");
+    const panel = zone.querySelector(".upload-progress-panel");
+    const phaseEl = zone.querySelector(".upload-phase");
+    const pctEl = zone.querySelector(".upload-pct");
+    const barEl = zone.querySelector(".upload-bar");
+    const bytesEl = zone.querySelector(".upload-bytes");
+    const speedEl = zone.querySelector(".upload-speed");
+
+    if (st.active) {
+      zone.dataset.uploading = "1";
+      if (statusEl) statusEl.textContent = "Đang tải lên...";
+      if (panel) panel.classList.remove("hidden");
+      if (phaseEl) phaseEl.textContent = st.phase || "Đang tải...";
+      if (pctEl) pctEl.textContent = `${st.pct.toFixed(1)}%`;
+      if (barEl) barEl.style.width = `${st.pct.toFixed(1)}%`;
+      if (bytesEl) bytesEl.textContent = st.bytesText;
+      if (speedEl) speedEl.textContent = st.speedText;
+    } else {
+      delete zone.dataset.uploading;
+      if (statusEl) statusEl.textContent = "Bấm chọn tệp hoặc kéo thả vào đây";
+      if (panel) panel.classList.add("hidden");
+    }
+  }
+
   function bindEditorUploadZones() {
     ["audio", "video", "image"].forEach((kind) => {
       const zone = document.getElementById(`ed-drop-${kind}`);
       const input = document.getElementById(`ed-input-${kind}`);
       if (!zone || !input) return;
 
+      syncUploadCardDOM(kind);
+
       zone.onclick = () => {
-        if (zone.dataset.uploading !== "1") input.click();
+        if (!uploadStates[kind]?.active) input.click();
       };
       zone.ondragover = (e) => {
         e.preventDefault();
@@ -666,56 +707,68 @@
       zone.ondrop = (e) => {
         e.preventDefault();
         zone.classList.remove("border-cyan-400");
-        if (e.dataTransfer?.files?.length && zone.dataset.uploading !== "1") {
-          uploadFromEditor(e.dataTransfer.files, kind, zone, input);
+        if (e.dataTransfer?.files?.length && !uploadStates[kind]?.active) {
+          uploadFromEditor(e.dataTransfer.files, kind, input);
         }
       };
       input.onchange = () => {
-        if (input.files?.length && zone.dataset.uploading !== "1") {
-          uploadFromEditor(input.files, kind, zone, input);
+        if (input.files?.length && !uploadStates[kind]?.active) {
+          uploadFromEditor(input.files, kind, input);
         }
       };
     });
   }
 
-  async function uploadFromEditor(fileList, kind, zoneEl, inputEl) {
+  async function uploadFromEditor(fileList, kind, inputEl) {
     const files = Array.from(fileList);
-    if (!files.length) return;
-    const totalBytes = files.reduce((a, f) => a + (f.size || 0), 0);
-    const panel = zoneEl.querySelector(".upload-progress-panel");
-    const phaseEl = zoneEl.querySelector(".upload-phase");
-    const pctEl = zoneEl.querySelector(".upload-pct");
-    const barEl = zoneEl.querySelector(".upload-bar");
-    const bytesEl = zoneEl.querySelector(".upload-bytes");
-    const speedEl = zoneEl.querySelector(".upload-speed");
+    const st = uploadStates[kind];
+    if (!files.length || !st || st.active) return;
 
-    zoneEl.dataset.uploading = "1";
-    if (panel) panel.classList.remove("hidden");
+    const totalBytes = files.reduce((a, f) => a + (f.size || 0), 0);
+    st.active = true;
+    st.phase = `0/${files.length}`;
+    st.pct = 0;
+    st.bytesText = `0 B / ${formatBytesJS(totalBytes)}`;
+    st.speedText = "0.0 MB/s";
+    syncUploadCardDOM(kind);
 
     let completedBytes = 0;
     const startT = performance.now();
+    let uploadSucceeded = false;
 
     try {
       for (let i = 0; i < files.length; i += 1) {
         const file = files[i];
+        st.phase = `${i + 1}/${files.length}: ${file.name}`;
+        syncUploadCardDOM(kind);
+
         await new Promise((resolve, reject) => {
           const fd = new FormData();
           fd.append("files", file);
           const xhr = new XMLHttpRequest();
-          if (phaseEl) phaseEl.textContent = `${i + 1}/${files.length}: ${file.name}`;
           xhr.upload.onprogress = (e) => {
             const loaded = e.lengthComputable ? Math.min(e.loaded, file.size || e.loaded) : 0;
             const overall = Math.min(totalBytes, completedBytes + loaded);
             const pct = totalBytes > 0 ? (overall / totalBytes) * 100 : 100;
             const mbps = overall / (1024 * 1024) / Math.max(0.05, (performance.now() - startT) / 1000);
-            if (pctEl) pctEl.textContent = `${pct.toFixed(1)}%`;
-            if (barEl) barEl.style.width = `${pct.toFixed(1)}%`;
-            if (bytesEl) bytesEl.textContent = `${formatBytesJS(overall)} / ${formatBytesJS(totalBytes)}`;
-            if (speedEl) speedEl.textContent = `${mbps.toFixed(1)} MB/s`;
+            st.pct = pct;
+            st.bytesText = `${formatBytesJS(overall)} / ${formatBytesJS(totalBytes)}`;
+            st.speedText = `${mbps.toFixed(1)} MB/s`;
+            syncUploadCardDOM(kind);
           };
           xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) resolve();
-            else reject(new Error("Upload thất bại"));
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve();
+            } else {
+              let msg = "Upload thất bại";
+              try {
+                const parsed = JSON.parse(xhr.responseText || "{}");
+                if (parsed.detail) msg = parsed.detail;
+              } catch {
+                // ignore JSON parse error
+              }
+              reject(new Error(msg));
+            }
           };
           xhr.onerror = () => reject(new Error("Lỗi mạng khi upload"));
           xhr.open("POST", `/api/media/upload/${kind}`);
@@ -724,23 +777,34 @@
         completedBytes += file.size || 0;
       }
 
+      uploadSucceeded = true;
       const stateRes = await fetch("/api/media/state");
       if (stateRes.ok) library = await stateRes.json();
+      updateRailCounts();
       window.showToast(`Đã tải lên ${files.length} tệp thành công!`, "success");
-      if (kind === "audio") {
-        activeBinTab = "audio";
-      } else {
-        activeBinTab = "media";
-        activeMediaSub = kind;
-      }
-      updateRailTabStyles();
-      renderMediaBin();
     } catch (err) {
       window.showToast(err.message || "Lỗi upload", "error");
     } finally {
-      delete zoneEl.dataset.uploading;
-      if (panel) panel.classList.add("hidden");
+      st.active = false;
+      syncUploadCardDOM(kind);
       if (inputEl) inputEl.value = "";
+
+      if (uploadSucceeded && !hasAnyActiveUpload()) {
+        if (activeBinTab === "upload") {
+          if (kind === "audio") {
+            activeBinTab = "audio";
+          } else {
+            activeBinTab = "media";
+            activeMediaSub = kind;
+          }
+          updateRailTabStyles();
+          renderMediaBin();
+        } else {
+          renderMediaBin();
+        }
+      } else if (uploadSucceeded && activeBinTab !== "upload") {
+        renderMediaBin();
+      }
     }
   }
 
