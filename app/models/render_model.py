@@ -20,6 +20,16 @@ class VideoMode(str, Enum):
     REENCODE = "reencode"
 
 
+class VideoEncoder(str, Enum):
+    """Video hardware/software encoder preference for re-encoding."""
+
+    AUTO = "auto"
+    NVENC = "h264_nvenc"
+    QSV = "h264_qsv"
+    AMF = "h264_amf"
+    CPU = "libx264"
+
+
 class RenderStatus(str, Enum):
     """Lifecycle states of a playlist render job."""
 
@@ -52,6 +62,7 @@ class RenderJob(BaseModel):
     output_filename: str = ""
     chapters_filename: str = "youtube_timestamps.txt"
     video_mode: VideoMode = VideoMode.COPY
+    video_encoder: str = "auto"
     audio_bitrate: str = "320k"
     output_size_display: Optional[str] = None
     error_message: Optional[str] = None

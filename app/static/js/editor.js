@@ -184,6 +184,7 @@
       audio_clips: [],
       text_clips: [],
       video_mode: "copy",
+      video_encoder: "auto",
       audio_bitrate: "320k",
       output_filename: "final_playlist_video.mp4",
     };
@@ -2382,8 +2383,55 @@
   const exportSummaryLine = document.getElementById("export-summary-line");
   const exportOutputFilename = document.getElementById("export-output-filename");
   const exportVideoMode = document.getElementById("export-video-mode");
+  const exportVideoEncoder = document.getElementById("export-video-encoder");
+  const exportEncoderHint = document.getElementById("export-encoder-hint");
   const btnStartExport = document.getElementById("btn-start-export");
   const btnCancelExport = document.getElementById("btn-cancel-export");
+
+  let detectedEncoderInfo = null;
+
+  async function refreshAvailableEncoders() {
+    if (!exportVideoEncoder) return;
+    try {
+      const res = await fetch("/api/render/encoders");
+      if (!res.ok) return;
+      detectedEncoderInfo = await res.json();
+      const available = new Set(detectedEncoderInfo.available || ["libx264"]);
+      const labels = detectedEncoderInfo.labels || {};
+      const preferredGpu = detectedEncoderInfo.preferred_gpu;
+
+      Array.from(exportVideoEncoder.options).forEach((opt) => {
+        if (opt.value === "auto") {
+          opt.textContent = preferredGpu
+            ? `Tự động (${labels[preferredGpu] || preferredGpu})`
+            : "Tự động (Dùng CPU libx264)";
+          return;
+        }
+        const ok = available.has(opt.value);
+        opt.disabled = !ok;
+        const baseLabel = opt.dataset.baseLabel || opt.textContent.replace(" (Không khả dụng)", "");
+        opt.dataset.baseLabel = baseLabel;
+        opt.textContent = ok ? baseLabel : `${baseLabel} (Không khả dụng)`;
+      });
+
+      if (exportEncoderHint) {
+        if (preferredGpu) {
+          exportEncoderHint.textContent = `Sẵn sàng: ${labels[preferredGpu] || preferredGpu}`;
+          exportEncoderHint.className = "mt-1 text-[10px] text-emerald-400 truncate";
+        } else {
+          exportEncoderHint.textContent = "Chưa thấy GPU hỗ trợ — dùng CPU libx264";
+          exportEncoderHint.className = "mt-1 text-[10px] text-slate-400 truncate";
+        }
+      }
+
+      if (project.video_encoder && project.video_encoder !== "auto" && !available.has(project.video_encoder)) {
+        project.video_encoder = "auto";
+      }
+      exportVideoEncoder.value = project.video_encoder || "auto";
+    } catch {
+      if (exportEncoderHint) exportEncoderHint.textContent = "Không kiểm tra được GPU, dùng mặc định";
+    }
+  }
 
   document.getElementById("btn-open-export")?.addEventListener("click", () => {
     if (exportSummaryLine) {
@@ -2391,6 +2439,8 @@
     }
     if (exportOutputFilename) exportOutputFilename.value = project.output_filename || "final_playlist_video.mp4";
     if (exportVideoMode) exportVideoMode.value = project.video_mode || "copy";
+    if (exportVideoEncoder) exportVideoEncoder.value = project.video_encoder || "auto";
+    if (!detectedEncoderInfo) refreshAvailableEncoders();
     exportModal?.classList.remove("hidden");
   });
   document.getElementById("btn-close-export")?.addEventListener("click", () => exportModal?.classList.add("hidden"));
@@ -2466,6 +2516,7 @@
     }
     project.output_filename = exportOutputFilename?.value?.trim() || "final_playlist_video.mp4";
     project.video_mode = exportVideoMode?.value || "copy";
+    project.video_encoder = exportVideoEncoder?.value || "auto";
     saveProject();
 
     try {

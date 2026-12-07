@@ -26,6 +26,7 @@ from app.models.render_model import (
     OutputFileItem,
     RenderJob,
     RenderStatus,
+    VideoEncoder,
     VideoMode,
 )
 from app.models.timeline_model import (
@@ -43,6 +44,32 @@ from app.services.media_service import (
 )
 
 
+GPU_ENCODER_ORDER = ("h264_nvenc", "h264_qsv", "h264_amf")
+
+ENCODER_SPECS = {
+    "h264_nvenc": {
+        "label": "GPU NVIDIA (NVENC)",
+        "pix_fmt": "yuv420p",
+        "args": ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "22", "-b:v", "0", "-pix_fmt", "yuv420p"],
+    },
+    "h264_qsv": {
+        "label": "GPU Intel (Quick Sync)",
+        "pix_fmt": "nv12",
+        "args": ["-c:v", "h264_qsv", "-preset", "veryfast", "-global_quality", "22", "-pix_fmt", "nv12"],
+    },
+    "h264_amf": {
+        "label": "GPU AMD (AMF)",
+        "pix_fmt": "yuv420p",
+        "args": ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "qvbr", "-qvbr_quality_level", "22", "-pix_fmt", "yuv420p"],
+    },
+    "libx264": {
+        "label": "CPU (libx264)",
+        "pix_fmt": "yuv420p",
+        "args": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"],
+    },
+}
+
+
 class RenderService:
     """Thread-safe singleton service running FFmpeg playlist rendering jobs."""
 
@@ -51,6 +78,97 @@ class RenderService:
         self._current_job: RenderJob = RenderJob(job_id="idle", status=RenderStatus.IDLE)
         self._active_process: Optional[subprocess.Popen] = None
         self._cancel_requested: bool = False
+        self._encoder_cache_bin: Optional[str] = None
+        self._encoder_cache: Optional[dict] = None
+
+    def detect_available_encoders(self) -> dict:
+        """Detect working hardware GPU encoders and return capability info."""
+        ffmpeg_bin = detect_ffmpeg_binary()
+        if not ffmpeg_bin:
+            return {"available": [], "preferred_gpu": None, "labels": {}}
+
+        with self._lock:
+            if self._encoder_cache is not None and self._encoder_cache_bin == ffmpeg_bin:
+                return dict(self._encoder_cache)
+
+        compiled_list = ""
+        try:
+            res = subprocess.run(
+                [ffmpeg_bin, "-hide_banner", "-encoders"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
+            compiled_list = res.stdout or ""
+        except Exception:
+            compiled_list = ""
+
+        available: List[str] = []
+        for enc in GPU_ENCODER_ORDER:
+            if enc not in compiled_list:
+                continue
+            pix_fmt = ENCODER_SPECS[enc]["pix_fmt"]
+            try:
+                probe = subprocess.run(
+                    [
+                        ffmpeg_bin,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=c=black:s=256x256:r=30",
+                        "-frames:v",
+                        "1",
+                        "-pix_fmt",
+                        pix_fmt,
+                        "-c:v",
+                        enc,
+                        "-f",
+                        "null",
+                        "-",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if probe.returncode == 0:
+                    available.append(enc)
+            except Exception:
+                continue
+
+        if "libx264" in compiled_list or not available:
+            available.append("libx264")
+
+        preferred_gpu = next((enc for enc in GPU_ENCODER_ORDER if enc in available), None)
+        result = {
+            "available": available,
+            "preferred_gpu": preferred_gpu,
+            "labels": {enc: ENCODER_SPECS[enc]["label"] for enc in available if enc in ENCODER_SPECS},
+        }
+        with self._lock:
+            self._encoder_cache_bin = ffmpeg_bin
+            self._encoder_cache = dict(result)
+        return result
+
+    def _resolve_video_encoder(self, requested: VideoEncoder) -> str:
+        """Resolve requested encoder option into a concrete working FFmpeg encoder."""
+        if requested == VideoEncoder.CPU:
+            return "libx264"
+        info = self.detect_available_encoders()
+        available = info.get("available", [])
+        if requested == VideoEncoder.AUTO:
+            return info.get("preferred_gpu") or "libx264"
+        if requested.value in available:
+            return requested.value
+        label = ENCODER_SPECS.get(requested.value, {}).get("label", requested.value)
+        raise ValueError(
+            f"Bộ mã hóa {label} không khả dụng trên máy này. "
+            "Hãy chọn 'Tự động (Ưu tiên GPU)' hoặc 'CPU (libx264)'."
+        )
 
     def get_current_job(self) -> RenderJob:
         with self._lock:
@@ -189,6 +307,7 @@ class RenderService:
         chapters_text = "\n".join(chapter_lines)
 
         use_fast_copy = self._can_use_timeline_stream_copy(project)
+        resolved_encoder = "copy" if use_fast_copy else self._resolve_video_encoder(project.video_encoder)
         loop_count = 0
         if use_fast_copy:
             vc = project.visual_clips[0]
@@ -219,6 +338,7 @@ class RenderService:
             output_filename=clean_output_name,
             chapters_filename=chapters_name,
             video_mode=VideoMode.COPY if use_fast_copy else VideoMode.REENCODE,
+            video_encoder=resolved_encoder,
             audio_bitrate=project.audio_bitrate,
             started_at=datetime.now(),
             logs=[
@@ -235,7 +355,7 @@ class RenderService:
 
         worker = threading.Thread(
             target=self._run_timeline_worker,
-            args=(ffmpeg_bin, project, target_dur, chapters_text, clean_output_name, chapters_name, use_fast_copy, loop_count),
+            args=(ffmpeg_bin, project, target_dur, chapters_text, clean_output_name, chapters_name, use_fast_copy, loop_count, resolved_encoder),
             daemon=True,
         )
         worker.start()
@@ -252,6 +372,7 @@ class RenderService:
         chapters_filename: str,
         use_fast_copy: bool,
         loop_count: int,
+        resolved_encoder: str,
     ) -> None:
         job_id = self._current_job.job_id
         concat_list_file = OUTPUT_DIR / f"audio_concat_{job_id}.txt"
@@ -347,7 +468,8 @@ class RenderService:
                     if vc.flip_h:
                         chain.append("hflip")
 
-                    chain.append(f"setsar=1,fps={project.fps},format=yuv420p")
+                    enc_spec = ENCODER_SPECS.get(resolved_encoder, ENCODER_SPECS["libx264"])
+                    chain.append(f"setsar=1,fps={project.fps},format={enc_spec['pix_fmt']}")
 
                     preset_filter_map = {
                         "warm": "eq=saturation=1.18:brightness=0.03,colorbalance=rs=0.08:bs=-0.06",
@@ -436,6 +558,7 @@ class RenderService:
                     filter_script_file.write_text(filter_graph_str, encoding="utf-8")
                     fc_args = ["-/filter_complex", str(filter_script_file.resolve())]
 
+                enc_spec = ENCODER_SPECS.get(resolved_encoder, ENCODER_SPECS["libx264"])
                 cmd = [
                     ffmpeg_bin,
                     "-y",
@@ -443,15 +566,14 @@ class RenderService:
                     *fc_args,
                     *map_args,
                     "-t", f"{target_dur:.3f}",
-                    "-c:v", "libx264",
-                    "-preset", "veryfast",
-                    "-crf", "22",
-                    "-pix_fmt", "yuv420p",
+                    *enc_spec["args"],
                     *audio_encode_args,
                     "-movflags", "+faststart",
                     str(output_path.resolve()),
                 ]
-                self._append_log(f"Chế độ NLE Filtergraph: {width}x{height} @ {project.fps}fps | Audio: AAC {project.audio_bitrate}")
+                self._append_log(
+                    f"Chế độ NLE Filtergraph ({enc_spec['label']}): {width}x{height} @ {project.fps}fps | Audio: AAC {project.audio_bitrate}"
+                )
 
             self._append_log("Đang chạy FFmpeg...")
             self._execute_ffmpeg_cmd(cmd, target_dur, output_path)

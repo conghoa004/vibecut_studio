@@ -4,7 +4,7 @@ from enum import Enum
 from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
-from app.models.render_model import VideoMode
+from app.models.render_model import VideoEncoder, VideoMode
 
 
 class AspectRatio(str, Enum):
@@ -88,5 +88,6 @@ class TimelineProject(BaseModel):
     audio_clips: List[AudioClip] = Field(default_factory=list)
     text_clips: List[TextOverlayClip] = Field(default_factory=list)
     video_mode: VideoMode = VideoMode.COPY
+    video_encoder: VideoEncoder = VideoEncoder.AUTO
     audio_bitrate: str = Field(default="320k", pattern=r"^(128k|192k|256k|320k)$")
     output_filename: str = Field(default="final_playlist_video.mp4", min_length=1, max_length=120)

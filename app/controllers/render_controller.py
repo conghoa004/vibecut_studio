@@ -29,6 +29,12 @@ async def cancel_render() -> RenderJob:
     return render_service.cancel_render()
 
 
+@router.get("/encoders")
+async def list_available_encoders() -> dict:
+    """Detect available hardware GPU and CPU H.264 encoders."""
+    return render_service.detect_available_encoders()
+
+
 @router.get("/status", response_model=RenderJob)
 async def get_render_status() -> RenderJob:
     """Return the current render job status and metrics."""

@@ -422,7 +422,7 @@
         <button type="button" id="btn-close-export" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
         <div>
           <label class="mb-1.5 block font-medium text-slate-200">Tên tệp MP4 lưu về (/output)</label>
           <input id="export-output-filename" type="text" value="final_playlist_video.mp4"
@@ -434,6 +434,17 @@
             <option value="copy">Nhanh (Giữ nguyên chất lượng gốc nếu không thêm hiệu ứng)</option>
             <option value="reencode">Tiêu chuẩn H.264 (Áp dụng đầy đủ chữ, lọc màu &amp; hiệu ứng)</option>
           </select>
+        </div>
+        <div>
+          <label class="mb-1.5 block font-medium text-slate-200">Bộ mã hóa (CPU / GPU)</label>
+          <select id="export-video-encoder" class="w-full rounded-xl border border-white/[0.09] bg-[#0b0e14] px-3 py-2 text-white focus:border-cyan-400/60 focus:outline-none">
+            <option value="auto">Tự động (Ưu tiên GPU nếu có)</option>
+            <option value="h264_nvenc">GPU NVIDIA (NVENC)</option>
+            <option value="h264_qsv">GPU Intel (Quick Sync)</option>
+            <option value="h264_amf">GPU AMD (AMF)</option>
+            <option value="libx264">CPU (libx264)</option>
+          </select>
+          <p id="export-encoder-hint" class="mt-1 text-[10px] text-slate-400 truncate">Đang kiểm tra GPU...</p>
         </div>
       </div>
 
