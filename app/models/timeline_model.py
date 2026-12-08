@@ -84,12 +84,15 @@ class TimelineProject(BaseModel):
     resolution: ExportResolution = ExportResolution.ORIGINAL
     fps: int = Field(default=30, ge=15, le=60)
     auto_fit_visual: bool = True
+    auto_fit_audio2: bool = True
     visual_clips: List[VisualClip] = Field(default_factory=list)
     audio_clips: List[AudioClip] = Field(default_factory=list)
+    audio2_clips: List[AudioClip] = Field(default_factory=list)
     text_clips: List[TextOverlayClip] = Field(default_factory=list)
     video_mode: VideoMode = VideoMode.COPY
     video_encoder: VideoEncoder = VideoEncoder.AUTO
     visual_track_volume: float = Field(default=0.0, ge=0.0, le=2.0)
     audio_track_volume: float = Field(default=1.0, ge=0.0, le=2.0)
+    audio2_track_volume: float = Field(default=1.0, ge=0.0, le=2.0)
     audio_bitrate: str = Field(default="320k", pattern=r"^(128k|192k|256k|320k)$")
     output_filename: str = Field(default="final_playlist_video.mp4", min_length=1, max_length=120)

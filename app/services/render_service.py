@@ -236,10 +236,67 @@ class RenderService:
             return False
 
     @staticmethod
+    def _append_audio_track_filters(
+        clips: list,
+        start_inp_idx: int,
+        track_vol: float,
+        auto_fit: bool,
+        target_dur: float,
+        label_prefix: str,
+        input_args: List[str],
+        filter_parts: List[str],
+    ) -> Optional[str]:
+        """Append FFmpeg input/filter nodes for an audio track and return its output label."""
+        if not clips or track_vol <= 0.001:
+            return None
+
+        elapsed = 0.0
+        n_clips = len(clips)
+        for idx, ac in enumerate(clips):
+            inp_idx = start_inp_idx + idx
+            aud_path = safe_resolve_under(MUSIC_DIR, ac.media_id)
+
+            eff_dur = ac.duration
+            if idx == n_clips - 1 and auto_fit and (elapsed + eff_dur) < target_dur:
+                eff_dur = max(eff_dur, target_dur - elapsed)
+            elapsed += eff_dur
+
+            raw_needed = ac.trim_start + (eff_dur * ac.speed)
+            if ac.source_duration > 0 and raw_needed > ac.source_duration:
+                a_loops = int(raw_needed // ac.source_duration) + 2
+                input_args.extend(["-stream_loop", str(a_loops), "-i", str(aud_path.resolve())])
+            else:
+                input_args.extend(["-i", str(aud_path.resolve())])
+
+            achain = [
+                f"[{inp_idx}:a]atrim=start={ac.trim_start:.3f}:duration={raw_needed:.3f},asetpts=PTS-STARTPTS"
+            ]
+            if abs(ac.speed - 1.0) > 0.001:
+                achain.append(f"atempo={ac.speed:.4f}")
+            eff_vol = ac.volume * track_vol
+            if abs(eff_vol - 1.0) > 0.001:
+                achain.append(f"volume={eff_vol:.3f}")
+            if ac.fade_in > 0.01:
+                achain.append(f"afade=t=in:st=0:d={min(ac.fade_in, eff_dur):.3f}")
+            if ac.fade_out > 0.01 and eff_dur > ac.fade_out:
+                achain.append(f"afade=t=out:st={max(0.0, eff_dur - ac.fade_out):.3f}:d={ac.fade_out:.3f}")
+            achain.append("aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo")
+            filter_parts.append(",".join(achain) + f"[{label_prefix}{idx}]")
+
+        if n_clips == 1:
+            return f"[{label_prefix}0]"
+        joined = "".join(f"[{label_prefix}{idx}]" for idx in range(n_clips))
+        cat_label = f"[{label_prefix}_cat]"
+        filter_parts.append(f"{joined}concat=n={n_clips}:v=0:a=1{cat_label}")
+        return cat_label
+
+    @staticmethod
     def _can_use_timeline_stream_copy(project: TimelineProject) -> bool:
         if project.video_mode != VideoMode.COPY:
             return False
         if project.visual_track_volume > 0.001 or abs(project.audio_track_volume - 1.0) > 0.001:
+            return False
+        if len(project.audio2_clips) > 0:
             return False
         if len(project.visual_clips) != 1 or len(project.audio_clips) == 0 or len(project.text_clips) > 0:
             return False
@@ -290,8 +347,13 @@ class RenderService:
             raise ValueError("Track hình ảnh (V1) đang trống. Hãy thêm ít nhất 1 video hoặc ảnh tĩnh.")
 
         total_audio_dur = sum(c.duration for c in project.audio_clips)
+        total_audio2_dur = sum(c.duration for c in project.audio2_clips)
         total_visual_dur = sum(c.duration for c in project.visual_clips)
-        target_dur = total_audio_dur if project.audio_clips else total_visual_dur
+        target_dur = (
+            total_audio_dur
+            if project.audio_clips
+            else (total_audio2_dur if project.audio2_clips else total_visual_dur)
+        )
 
         if target_dur <= 0:
             raise ValueError("Tổng thời lượng timeline phải lớn hơn 0.")
@@ -302,7 +364,7 @@ class RenderService:
             if not p.is_file():
                 raise ValueError(f"Không tìm thấy tệp hình ảnh '{vc.media_id}'.")
 
-        for ac in project.audio_clips:
+        for ac in [*project.audio_clips, *project.audio2_clips]:
             p = safe_resolve_under(MUSIC_DIR, ac.media_id)
             if not p.is_file():
                 raise ValueError(f"Không tìm thấy tệp âm thanh '{ac.media_id}'.")
@@ -546,26 +608,27 @@ class RenderService:
                     filter_parts.append(dt_filter)
                     last_v_label = next_label
 
-                for j, ac in enumerate(project.audio_clips):
-                    inp_idx = n_vis + j
-                    aud_path = safe_resolve_under(MUSIC_DIR, ac.media_id)
-                    input_args.extend(["-i", str(aud_path.resolve())])
-
-                    raw_aud = ac.duration * ac.speed
-                    achain = [
-                        f"[{inp_idx}:a]atrim=start={ac.trim_start:.3f}:duration={raw_aud:.3f},asetpts=PTS-STARTPTS"
-                    ]
-                    if abs(ac.speed - 1.0) > 0.001:
-                        achain.append(f"atempo={ac.speed:.4f}")
-                    eff_aud_vol = ac.volume * aud_track_vol
-                    if abs(eff_aud_vol - 1.0) > 0.001:
-                        achain.append(f"volume={eff_aud_vol:.3f}")
-                    if ac.fade_in > 0.01:
-                        achain.append(f"afade=t=in:st=0:d={min(ac.fade_in, ac.duration):.3f}")
-                    if ac.fade_out > 0.01 and ac.duration > ac.fade_out:
-                        achain.append(f"afade=t=out:st={max(0.0, ac.duration - ac.fade_out):.3f}:d={ac.fade_out:.3f}")
-                    achain.append("aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo")
-                    filter_parts.append(",".join(achain) + f"[a{j}]")
+                last_a_label = self._append_audio_track_filters(
+                    clips=project.audio_clips,
+                    start_inp_idx=n_vis,
+                    track_vol=aud_track_vol,
+                    auto_fit=False,
+                    target_dur=target_dur,
+                    label_prefix="a",
+                    input_args=input_args,
+                    filter_parts=filter_parts,
+                )
+                aud1_inp_count = len(project.audio_clips) if (project.audio_clips and aud_track_vol > 0.001) else 0
+                last_a2_label = self._append_audio_track_filters(
+                    clips=project.audio2_clips,
+                    start_inp_idx=n_vis + aud1_inp_count,
+                    track_vol=project.audio2_track_volume,
+                    auto_fit=project.auto_fit_audio2,
+                    target_dur=target_dur,
+                    label_prefix="b",
+                    input_args=input_args,
+                    filter_parts=filter_parts,
+                )
 
                 last_va_label: Optional[str] = None
                 if vis_track_vol > 0.001 and any(vis_has_audio):
@@ -598,26 +661,15 @@ class RenderService:
 
                 map_args = ["-map", last_v_label]
                 audio_encode_args: List[str] = []
-                last_a_label: Optional[str] = None
-                if n_aud > 0:
-                    if n_aud == 1:
-                        last_a_label = "[a0]"
-                    else:
-                        aud_inputs = "".join(f"[a{j}]" for j in range(n_aud))
-                        filter_parts.append(f"{aud_inputs}concat=n={n_aud}:v=0:a=1[a_cat]")
-                        last_a_label = "[a_cat]"
-
-                if last_va_label and last_a_label:
+                mix_inputs = [lbl for lbl in (last_a_label, last_a2_label, last_va_label) if lbl]
+                if len(mix_inputs) == 1:
+                    map_args.extend(["-map", mix_inputs[0]])
+                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
+                elif len(mix_inputs) >= 2:
                     filter_parts.append(
-                        f"{last_va_label}{last_a_label}amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a_mix]"
+                        f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=longest:dropout_transition=0:normalize=0[a_mix]"
                     )
                     map_args.extend(["-map", "[a_mix]"])
-                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
-                elif last_a_label:
-                    map_args.extend(["-map", last_a_label])
-                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
-                elif last_va_label:
-                    map_args.extend(["-map", last_va_label])
                     audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
 
                 filter_graph_str = ";\n".join(filter_parts)

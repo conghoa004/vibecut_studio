@@ -142,6 +142,7 @@
   const canvasCenterGuide = document.getElementById("canvas-center-guide");
   const previewTextLayer = document.getElementById("preview-text-layer");
   const previewAudio = document.getElementById("preview-audio");
+  const previewAudio2 = document.getElementById("preview-audio-2");
 
   const transportCurrent = document.getElementById("transport-current");
   const transportTotal = document.getElementById("transport-total");
@@ -162,6 +163,7 @@
   const btnUndo = document.getElementById("btn-undo");
   const btnRedo = document.getElementById("btn-redo");
   const chkAutoFitVisual = document.getElementById("chk-auto-fit-visual");
+  const chkAutoFitAudio2 = document.getElementById("chk-auto-fit-audio2");
   const timelineZoom = document.getElementById("timeline-zoom");
   const timelineZoomLabel = document.getElementById("timeline-zoom-label");
   const timelineScroll = document.getElementById("timeline-scroll");
@@ -170,6 +172,7 @@
   const trackTextEl = document.getElementById("track-text");
   const trackVisualEl = document.getElementById("track-visual");
   const trackAudioEl = document.getElementById("track-audio");
+  const trackAudio2El = document.getElementById("track-audio2");
   const trackVolVisual = document.getElementById("track-vol-visual");
   const trackVolVisualLabel = document.getElementById("track-vol-visual-label");
   const btnTrackMuteVisual = document.getElementById("btn-track-mute-visual");
@@ -178,6 +181,10 @@
   const trackVolAudioLabel = document.getElementById("track-vol-audio-label");
   const btnTrackMuteAudio = document.getElementById("btn-track-mute-audio");
   const iconTrackMuteAudio = document.getElementById("icon-track-mute-audio");
+  const trackVolAudio2 = document.getElementById("track-vol-audio2");
+  const trackVolAudio2Label = document.getElementById("track-vol-audio2-label");
+  const btnTrackMuteAudio2 = document.getElementById("btn-track-mute-audio2");
+  const iconTrackMuteAudio2 = document.getElementById("icon-track-mute-audio2");
   const timelinePlayhead = document.getElementById("timeline-playhead");
   const playheadHandle = document.getElementById("playhead-handle");
 
@@ -188,13 +195,16 @@
       resolution: "original",
       fps: 30,
       auto_fit_visual: true,
+      auto_fit_audio2: true,
       visual_clips: [],
       audio_clips: [],
+      audio2_clips: [],
       text_clips: [],
       video_mode: "copy",
       video_encoder: "auto",
       visual_track_volume: 0.0,
       audio_track_volume: 1.0,
+      audio2_track_volume: 1.0,
       audio_bitrate: "320k",
       output_filename: "final_playlist_video.mp4",
     };
@@ -208,14 +218,20 @@
 
     const prevVisLen = Array.isArray(targetProj.visual_clips) ? targetProj.visual_clips.length : 0;
     const prevAudLen = Array.isArray(targetProj.audio_clips) ? targetProj.audio_clips.length : 0;
+    const prevAud2Len = Array.isArray(targetProj.audio2_clips) ? targetProj.audio2_clips.length : 0;
 
     targetProj.visual_clips = (targetProj.visual_clips || []).filter((vc) => {
       if (!vc) return false;
       return vc.media_type === "image" ? imageIds.has(vc.media_id) : videoIds.has(vc.media_id);
     });
     targetProj.audio_clips = (targetProj.audio_clips || []).filter((ac) => ac && audioIds.has(ac.media_id));
+    targetProj.audio2_clips = (targetProj.audio2_clips || []).filter((ac) => ac && audioIds.has(ac.media_id));
 
-    return targetProj.visual_clips.length !== prevVisLen || targetProj.audio_clips.length !== prevAudLen;
+    return (
+      targetProj.visual_clips.length !== prevVisLen ||
+      targetProj.audio_clips.length !== prevAudLen ||
+      targetProj.audio2_clips.length !== prevAud2Len
+    );
   }
 
   function loadOrCreateProject() {
@@ -341,28 +357,48 @@
     return project.audio_clips.reduce((acc, c) => acc + (Number(c.duration) || 0), 0);
   }
 
+  function getTotalAudio2Duration() {
+    return (project.audio2_clips || []).reduce((acc, c) => acc + (Number(c.duration) || 0), 0);
+  }
+
   function getTotalVisualDuration() {
     return project.visual_clips.reduce((acc, c) => acc + (Number(c.duration) || 0), 0);
   }
 
   function getProjectTotalDuration() {
     const aud = getTotalAudioDuration();
+    const aud2 = getTotalAudio2Duration();
     const vis = getTotalVisualDuration();
     if (aud > 0) return aud;
+    if (aud2 > 0) return aud2;
     const txtMax = project.text_clips.reduce((m, t) => Math.max(m, t.start_time + t.duration), 0);
     return Math.max(vis, txtMax);
   }
 
+  function isAudioTrack(track) {
+    return track === "audio" || track === "audio2";
+  }
+
+  function getTrackClips(track) {
+    if (track === "text") return project.text_clips;
+    if (track === "visual") return project.visual_clips;
+    if (track === "audio2") {
+      if (!Array.isArray(project.audio2_clips)) project.audio2_clips = [];
+      return project.audio2_clips;
+    }
+    return project.audio_clips;
+  }
+
   function getEffectiveVisualClips() {
-    const totalAud = getTotalAudioDuration();
+    const totalRef = getTotalAudioDuration() || getTotalAudio2Duration();
     const clips = project.visual_clips;
     let cursor = 0;
     return clips.map((c, idx) => {
       const isLast = idx === clips.length - 1;
       let effDur = c.duration;
       let isAutoExtended = false;
-      if (isLast && project.auto_fit_visual && totalAud > 0 && cursor + effDur < totalAud) {
-        effDur = totalAud - cursor;
+      if (isLast && project.auto_fit_visual && totalRef > 0 && cursor + effDur < totalRef) {
+        effDur = totalRef - cursor;
         isAutoExtended = true;
       }
       const out = { clip: c, start: cursor, duration: effDur, baseDuration: c.duration, isAutoExtended };
@@ -374,8 +410,26 @@
   function getAudioClipsWithOffsets() {
     let cursor = 0;
     return project.audio_clips.map((c) => {
-      const out = { clip: c, start: cursor, duration: c.duration };
+      const out = { clip: c, start: cursor, duration: c.duration, baseDuration: c.duration, isAutoExtended: false };
       cursor += c.duration;
+      return out;
+    });
+  }
+
+  function getEffectiveAudio2Clips() {
+    const totalRef = getTotalAudioDuration() || getTotalVisualDuration();
+    const clips = project.audio2_clips || [];
+    let cursor = 0;
+    return clips.map((c, idx) => {
+      const isLast = idx === clips.length - 1;
+      let effDur = c.duration;
+      let isAutoExtended = false;
+      if (isLast && project.auto_fit_audio2 && totalRef > 0 && cursor + effDur < totalRef) {
+        effDur = totalRef - cursor;
+        isAutoExtended = true;
+      }
+      const out = { clip: c, start: cursor, duration: effDur, baseDuration: c.duration, isAutoExtended };
+      cursor += effDur;
       return out;
     });
   }
@@ -548,8 +602,12 @@
                 <i class="fa-regular fa-trash-can"></i>
               </button>
               <button type="button" data-add-audio="${escapeHtml(t.id)}"
-                      class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-400/20 border border-emerald-400/35 text-xs text-emerald-300 hover:bg-emerald-400 hover:text-slate-950 transition" title="Thêm vào Timeline">
+                      class="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-400/20 border border-emerald-400/35 text-xs text-emerald-300 hover:bg-emerald-400 hover:text-slate-950 transition" title="Thêm vào Nhạc nền (Track 1)">
                 <i class="fa-solid fa-plus"></i>
+              </button>
+              <button type="button" data-add-audio2="${escapeHtml(t.id)}"
+                      class="flex h-7 px-1.5 items-center justify-center rounded-lg bg-teal-400/15 border border-teal-400/35 text-[10px] font-mono font-semibold text-teal-300 hover:bg-teal-400 hover:text-slate-950 transition" title="Thêm vào Âm thanh 2 (Track phụ song song)">
+                +T2
               </button>
             </div>
           </div>`;
@@ -966,48 +1024,83 @@
         .join("");
     }
 
-    // Track A1 (Audio)
-    const audItems = getAudioClipsWithOffsets();
-    if (!audItems.length) {
-      trackAudioEl.innerHTML = `<button type="button" data-jump-bin="audio" class="px-4 text-[11px] text-slate-400 hover:text-emerald-300 transition cursor-pointer"><i class="fa-solid fa-music mr-1.5 text-emerald-400/80"></i>Chưa có bài hát — bấm để chọn nhạc hoặc nhấn Nạp nhanh Playlist</button>`;
-    } else {
-      trackAudioEl.innerHTML = audItems
+    function renderAudioTrackClips(trackEl, items, trackName, styleCfg) {
+      if (!trackEl) return;
+      if (!items.length) {
+        trackEl.innerHTML = `<button type="button" data-jump-bin="audio" class="px-4 text-[11px] text-slate-400 ${styleCfg.emptyHover} transition cursor-pointer"><i class="fa-solid ${styleCfg.emptyIcon} mr-1.5 ${styleCfg.emptyIconCls}"></i>${styleCfg.emptyText}</button>`;
+        return;
+      }
+      trackEl.innerHTML = items
         .map((item, idx) => {
           const c = item.clip;
           const left = item.start * pxPerSec;
+          const baseW = Math.max(2, (item.baseDuration || item.duration) * pxPerSec);
           const w = Math.max(2, item.duration * pxPerSec);
-          const sel = selectedRef?.track === "audio" && selectedRef.id === c.id;
+          const sel = selectedRef?.track === trackName && selectedRef.id === c.id;
           const padCls = w < 20 ? "px-0.5" : "px-2";
+          const extOverlay = item.isAutoExtended
+            ? `<div class="absolute top-0 bottom-0 right-0 pointer-events-none border-l border-dashed border-white/25 bg-black/25" style="left:${baseW}px"></div>`
+            : "";
           const idxHtml =
             w >= 18
-              ? `<span class="shrink-0 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200">${idx + 1}</span>`
+              ? `<span class="shrink-0 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[9px] ${styleCfg.badgeText}">${idx + 1}</span>`
               : "";
           const titleHtml =
             w >= 48 ? `<span class="truncate font-medium text-white">${escapeHtml(c.title)}</span>` : "";
+          const loopBadgeHtml =
+            item.isAutoExtended && w >= 150
+              ? `<span class="hidden sm:inline-flex shrink-0 items-center gap-1 rounded bg-black/35 px-1.5 py-0.5 text-[9px] ${styleCfg.badgeText}"><i class="fa-solid fa-repeat text-[8px]"></i>Lặp khớp nhạc</span>`
+              : "";
           const durHtml =
             w >= 104
-              ? `<span class="ml-auto shrink-0 font-mono text-[10px] text-emerald-200/80 pr-1">${fmtTimecode(item.duration, false)}</span>`
+              ? `<span class="ml-auto shrink-0 font-mono text-[10px] ${styleCfg.durText} pr-1">${fmtTimecode(item.duration, false)}</span>`
               : "";
           const resizeHtml =
             w >= 18
-              ? `<div data-resize-clip="audio" data-clip-id="${c.id}" class="clip-resize-handle absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize bg-emerald-300/70"></div>`
+              ? `<div data-resize-clip="${trackName}" data-clip-id="${c.id}" class="clip-resize-handle absolute right-0 top-0 bottom-0 z-20 w-2 cursor-ew-resize ${styleCfg.resizeBg}"></div>`
               : "";
           return `
-            <div data-track="audio" data-clip-id="${c.id}" draggable="true" title="${idx + 1}. ${escapeHtml(c.title)} (${fmtTimecode(item.duration, false)})"
+            <div data-track="${trackName}" data-clip-id="${c.id}" draggable="true" title="${idx + 1}. ${escapeHtml(c.title)} (${fmtTimecode(item.duration, false)})"
                  class="clip-block audio-waveform-bg absolute top-1.5 bottom-1.5 rounded-lg border ${padCls} flex items-start pt-1.5 gap-1.5 text-[11px] cursor-pointer overflow-hidden ${
-                   sel
-                     ? "is-selected border-emerald-300 bg-emerald-500/30 ring-2 ring-emerald-400/50"
-                     : "border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25"
+                   sel ? styleCfg.selCls : styleCfg.idleCls
                  }"
                  style="left:${left}px;width:${w}px">
-              ${idxHtml}
-              ${titleHtml}
-              ${durHtml}
+              ${extOverlay}
+              <div class="relative z-10 flex items-center gap-1.5 w-full min-w-0">
+                ${idxHtml}
+                ${titleHtml}
+                ${loopBadgeHtml}
+                ${durHtml}
+              </div>
               ${resizeHtml}
             </div>`;
         })
         .join("");
     }
+
+    // Track A1 (Audio) & Track A2 (Audio 2)
+    renderAudioTrackClips(trackAudioEl, getAudioClipsWithOffsets(), "audio", {
+      emptyIcon: "fa-music",
+      emptyIconCls: "text-emerald-400/80",
+      emptyHover: "hover:text-emerald-300",
+      emptyText: "Chưa có bài hát — bấm để chọn nhạc hoặc nhấn Nạp nhanh Playlist",
+      badgeText: "text-emerald-200",
+      durText: "text-emerald-200/80",
+      resizeBg: "bg-emerald-300/70",
+      selCls: "is-selected border-emerald-300 bg-emerald-500/30 ring-2 ring-emerald-400/50",
+      idleCls: "border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25",
+    });
+    renderAudioTrackClips(trackAudio2El, getEffectiveAudio2Clips(), "audio2", {
+      emptyIcon: "fa-wave-square",
+      emptyIconCls: "text-teal-400/80",
+      emptyHover: "hover:text-teal-300",
+      emptyText: "Track phụ trống — bấm +T2 ở tab Âm thanh để thêm tiếng mưa, lửa trại...",
+      badgeText: "text-teal-200",
+      durText: "text-teal-200/80",
+      resizeBg: "bg-teal-300/70",
+      selCls: "is-selected border-teal-300 bg-teal-500/30 ring-2 ring-teal-400/50",
+      idleCls: "border-teal-500/50 bg-teal-500/15 hover:bg-teal-500/25",
+    });
 
     if (timelineZoomLabel) {
       if (stepSec >= 3600) timelineZoomLabel.textContent = `${Math.round(stepSec / 3600)}h/ô`;
@@ -1060,6 +1153,49 @@
   let currentLoadedVideoUrl = "";
   let currentLoadedImageUrl = "";
   let currentLoadedAudioUrl = "";
+  let currentLoadedAudio2Url = "";
+
+  function syncPreviewAudioTrack(audioEl, items, trackVol, loadedUrl, setLoadedUrl, isLoopingTrack, updateNowPlaying) {
+    if (!audioEl) return;
+    const activeAud = items.find((it) => playhead >= it.start && playhead < it.start + it.duration);
+    if (!activeAud) {
+      if (!audioEl.paused) audioEl.pause();
+      if (updateNowPlaying && activeNowPlaying) activeNowPlaying.textContent = "Sẵn sàng";
+      return;
+    }
+    const ac = activeAud.clip;
+    const asset = findMediaAsset("audio", ac.media_id);
+    if (updateNowPlaying && activeNowPlaying) activeNowPlaying.textContent = ac.title;
+    if (!asset) return;
+
+    if (loadedUrl !== asset.preview_url) {
+      setLoadedUrl(asset.preview_url);
+      audioEl.src = asset.preview_url;
+      audioEl.load();
+    }
+    const localOffset = Math.max(0, playhead - activeAud.start);
+    const srcDur = ac.source_duration > 0 ? ac.source_duration : (ac.duration || 10);
+    const rawTime = ac.trim_start + localOffset * (ac.speed || 1);
+    const targetAudTime = isLoopingTrack && srcDur > 0 ? (rawTime % srcDur) : rawTime;
+    audioEl.playbackRate = ac.speed || 1.0;
+
+    let vol = isMuted ? 0 : Math.max(0, (ac.volume ?? 1.0) * trackVol);
+    if (ac.fade_in > 0 && localOffset < ac.fade_in) vol *= localOffset / ac.fade_in;
+    else if (ac.fade_out > 0 && activeAud.duration - localOffset < ac.fade_out) {
+      vol *= Math.max(0, (activeAud.duration - localOffset) / ac.fade_out);
+    }
+    audioEl.volume = Math.min(1, Math.max(0, vol));
+
+    if (Math.abs((audioEl.currentTime || 0) - targetAudTime) > 0.35) {
+      try {
+        audioEl.currentTime = targetAudTime;
+      } catch {
+        // ignore before metadata
+      }
+    }
+    if (isPlaying && audioEl.paused) audioEl.play().catch(() => {});
+    else if (!isPlaying && !audioEl.paused) audioEl.pause();
+  }
 
   function syncPreviewAtPlayhead() {
     updateStageAspectClass();
@@ -1161,45 +1297,25 @@
         .join("");
     }
 
-    // 3. Audio Track
-    const audItems = getAudioClipsWithOffsets();
-    const activeAud = audItems.find((it) => playhead >= it.start && playhead < it.start + it.duration);
-    if (!activeAud) {
-      if (!previewAudio.paused) previewAudio.pause();
-      if (activeNowPlaying) activeNowPlaying.textContent = "Sẵn sàng";
-    } else {
-      const ac = activeAud.clip;
-      const asset = findMediaAsset("audio", ac.media_id);
-      if (activeNowPlaying) activeNowPlaying.textContent = ac.title;
-      if (asset) {
-        if (currentLoadedAudioUrl !== asset.preview_url) {
-          currentLoadedAudioUrl = asset.preview_url;
-          previewAudio.src = asset.preview_url;
-          previewAudio.load();
-        }
-        const localOffset = Math.max(0, playhead - activeAud.start);
-        const targetAudTime = ac.trim_start + localOffset * (ac.speed || 1);
-        previewAudio.playbackRate = ac.speed || 1.0;
-
-        const audTrackVol = Number(project.audio_track_volume ?? 1.0);
-        let vol = isMuted ? 0 : Math.max(0, (ac.volume ?? 1.0) * audTrackVol);
-        if (ac.fade_in > 0 && localOffset < ac.fade_in) vol *= localOffset / ac.fade_in;
-        else if (ac.fade_out > 0 && activeAud.duration - localOffset < ac.fade_out) {
-          vol *= Math.max(0, (activeAud.duration - localOffset) / ac.fade_out);
-        }
-        previewAudio.volume = Math.min(1, Math.max(0, vol));
-
-        if (Math.abs((previewAudio.currentTime || 0) - targetAudTime) > 0.35) {
-          try {
-            previewAudio.currentTime = targetAudTime;
-          } catch {
-            // ignore before metadata
-          }
-        }
-        if (isPlaying && previewAudio.paused) previewAudio.play().catch(() => {});
-        else if (!isPlaying && !previewAudio.paused) previewAudio.pause();
-      }
-    }
+    // 3. Audio Tracks (A1 & A2)
+    syncPreviewAudioTrack(
+      previewAudio,
+      getAudioClipsWithOffsets(),
+      Number(project.audio_track_volume ?? 1.0),
+      currentLoadedAudioUrl,
+      (u) => { currentLoadedAudioUrl = u; },
+      false,
+      true
+    );
+    syncPreviewAudioTrack(
+      previewAudio2,
+      getEffectiveAudio2Clips(),
+      Number(project.audio2_track_volume ?? 1.0),
+      currentLoadedAudio2Url,
+      (u) => { currentLoadedAudio2Url = u; },
+      Boolean(project.auto_fit_audio2),
+      false
+    );
   }
 
   function startPlayback() {
@@ -1239,6 +1355,7 @@
     rafId = null;
     if (!previewVideo.paused) previewVideo.pause();
     if (!previewAudio.paused) previewAudio.pause();
+    if (previewAudio2 && !previewAudio2.paused) previewAudio2.pause();
   }
 
   // --- Inspector Rendering ---
@@ -1401,17 +1518,21 @@
             <button type="button" id="insp-delete-selected" class="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-rose-300 hover:bg-rose-500/25 transition" title="Xóa clip này"><i class="fa-regular fa-trash-can text-[11px]"></i></button>
           </div>
         </div>`;
-    } else if (selectedRef.track === "audio") {
-      const ac = project.audio_clips.find((c) => c.id === selectedRef.id);
+    } else if (isAudioTrack(selectedRef.track)) {
+      const list = getTrackClips(selectedRef.track);
+      const ac = list.find((c) => c.id === selectedRef.id);
       if (!ac) {
         selectedRef = null;
         renderInspector();
         return;
       }
-      inspectorTitle.textContent = "Chỉnh Bài Hát";
+      const isTrack2 = selectedRef.track === "audio2";
+      inspectorTitle.textContent = isTrack2 ? "Chỉnh Âm Thanh 2" : "Chỉnh Bài Hát";
+      const badgeCls = isTrack2 ? "text-teal-200" : "text-emerald-200";
+      const valCls = isTrack2 ? "text-teal-300" : "text-emerald-300";
       inspectorBody.innerHTML = `
         <div class="space-y-3">
-          <div class="rounded-xl border border-white/[0.08] bg-[#0b0e14]/85 px-3 py-2 font-medium text-emerald-200 truncate flex items-center gap-2"><i class="fa-solid fa-music text-[11px]"></i><span class="truncate">${escapeHtml(ac.title)}</span></div>
+          <div class="rounded-xl border border-white/[0.08] bg-[#0b0e14]/85 px-3 py-2 font-medium ${badgeCls} truncate flex items-center gap-2"><i class="fa-solid ${isTrack2 ? "fa-wave-square" : "fa-music"} text-[11px]"></i><span class="truncate">${escapeHtml(ac.title)}</span></div>
           <div class="rounded-2xl border border-white/[0.07] bg-[#0b0e14]/70 p-3 grid grid-cols-2 gap-2.5">
             <div>
               <label class="mb-1 block text-[11px] text-slate-400">Thời lượng (giây)</label>
@@ -1424,11 +1545,11 @@
           </div>
           <div class="rounded-2xl border border-white/[0.07] bg-[#0b0e14]/70 p-3 space-y-2.5">
             <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Âm lượng bài hát</span><span class="font-mono text-emerald-300">${Math.round(ac.volume * 100)}%</span></div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Âm lượng clip</span><span class="font-mono ${valCls}">${Math.round(ac.volume * 100)}%</span></div>
               <input id="ac-volume" type="range" min="0" max="2" step="0.05" value="${ac.volume}" class="studio-slider w-full" />
             </div>
             <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Tốc độ nhạc</span><span class="font-mono text-emerald-300">${ac.speed}x</span></div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Tốc độ phát</span><span class="font-mono ${valCls}">${ac.speed}x</span></div>
               <input id="ac-speed" type="range" min="0.5" max="2" step="0.05" value="${ac.speed}" class="studio-slider w-full" />
             </div>
           </div>
@@ -1505,43 +1626,33 @@
     }
   }
 
+  function applyTrackVolumeHeader(sliderEl, labelEl, btnEl, iconEl, vol, activeColorCls, mutedColorCls) {
+    if (sliderEl) sliderEl.value = String(vol);
+    const muted = vol <= 0.001;
+    if (labelEl) {
+      labelEl.textContent = `${Math.round(vol * 100)}%`;
+      labelEl.className = `font-mono text-[10px] w-8 text-right ${muted ? mutedColorCls : activeColorCls}`;
+    }
+    if (iconEl && btnEl) {
+      iconEl.className = muted
+        ? "fa-solid fa-volume-xmark text-[10px]"
+        : vol < 0.5
+          ? "fa-solid fa-volume-low text-[10px]"
+          : "fa-solid fa-volume-high text-[10px]";
+      btnEl.className = `h-5 w-5 rounded flex items-center justify-center hover:bg-white/[0.08] transition ${
+        muted ? mutedColorCls : activeColorCls
+      }`;
+    }
+  }
+
   function syncTrackVolumeUI() {
     const vVol = Math.min(2, Math.max(0, Number(project.visual_track_volume ?? 0)));
     const aVol = Math.min(2, Math.max(0, Number(project.audio_track_volume ?? 1.0)));
+    const a2Vol = Math.min(2, Math.max(0, Number(project.audio2_track_volume ?? 1.0)));
 
-    if (trackVolVisual) trackVolVisual.value = String(vVol);
-    if (trackVolVisualLabel) {
-      trackVolVisualLabel.textContent = `${Math.round(vVol * 100)}%`;
-      trackVolVisualLabel.className = `font-mono text-[10px] w-8 text-right ${vVol > 0.001 ? "text-indigo-300" : "text-slate-400"}`;
-    }
-    if (iconTrackMuteVisual && btnTrackMuteVisual) {
-      const muted = vVol <= 0.001;
-      iconTrackMuteVisual.className = muted
-        ? "fa-solid fa-volume-xmark text-[10px]"
-        : vVol < 0.5
-          ? "fa-solid fa-volume-low text-[10px]"
-          : "fa-solid fa-volume-high text-[10px]";
-      btnTrackMuteVisual.className = `h-5 w-5 rounded flex items-center justify-center hover:bg-white/[0.08] transition ${
-        muted ? "text-slate-400 hover:text-white" : "text-indigo-300 hover:text-indigo-200"
-      }`;
-    }
-
-    if (trackVolAudio) trackVolAudio.value = String(aVol);
-    if (trackVolAudioLabel) {
-      trackVolAudioLabel.textContent = `${Math.round(aVol * 100)}%`;
-      trackVolAudioLabel.className = `font-mono text-[10px] w-8 text-right ${aVol > 0.001 ? "text-emerald-300" : "text-rose-400"}`;
-    }
-    if (iconTrackMuteAudio && btnTrackMuteAudio) {
-      const muted = aVol <= 0.001;
-      iconTrackMuteAudio.className = muted
-        ? "fa-solid fa-volume-xmark text-[10px]"
-        : aVol < 0.5
-          ? "fa-solid fa-volume-low text-[10px]"
-          : "fa-solid fa-volume-high text-[10px]";
-      btnTrackMuteAudio.className = `h-5 w-5 rounded flex items-center justify-center hover:bg-white/[0.08] transition ${
-        muted ? "text-rose-400 hover:text-rose-300" : "text-emerald-300 hover:text-emerald-200"
-      }`;
-    }
+    applyTrackVolumeHeader(trackVolVisual, trackVolVisualLabel, btnTrackMuteVisual, iconTrackMuteVisual, vVol, "text-indigo-300", "text-slate-400");
+    applyTrackVolumeHeader(trackVolAudio, trackVolAudioLabel, btnTrackMuteAudio, iconTrackMuteAudio, aVol, "text-emerald-300", "text-rose-400");
+    applyTrackVolumeHeader(trackVolAudio2, trackVolAudio2Label, btnTrackMuteAudio2, iconTrackMuteAudio2, a2Vol, "text-teal-300", "text-rose-400");
   }
 
   function renderAll() {
@@ -1559,8 +1670,12 @@
       const audUnder = getAudioClipsWithOffsets().find((it) => playhead > it.start + 0.2 && playhead < it.start + it.duration - 0.2);
       if (audUnder) target = { track: "audio", id: audUnder.clip.id };
       else {
-        const visUnder = getEffectiveVisualClips().find((it) => playhead > it.start + 0.2 && playhead < it.start + it.duration - 0.2);
-        if (visUnder) target = { track: "visual", id: visUnder.clip.id };
+        const aud2Under = getEffectiveAudio2Clips().find((it) => playhead > it.start + 0.2 && playhead < it.start + it.duration - 0.2);
+        if (aud2Under) target = { track: "audio2", id: aud2Under.clip.id };
+        else {
+          const visUnder = getEffectiveVisualClips().find((it) => playhead > it.start + 0.2 && playhead < it.start + it.duration - 0.2);
+          if (visUnder) target = { track: "visual", id: visUnder.clip.id };
+        }
       }
     }
     if (!target) {
@@ -1569,8 +1684,9 @@
     }
 
     pushHistory();
-    if (target.track === "audio") {
-      const items = getAudioClipsWithOffsets();
+    if (isAudioTrack(target.track)) {
+      const list = getTrackClips(target.track);
+      const items = target.track === "audio2" ? getEffectiveAudio2Clips() : getAudioClipsWithOffsets();
       const idx = items.findIndex((it) => it.clip.id === target.id);
       if (idx === -1) return;
       const item = items[idx];
@@ -1585,12 +1701,12 @@
       const leftClip = { ...orig, duration: Number(offset.toFixed(2)) };
       const rightClip = {
         ...orig,
-        id: uid("aud"),
+        id: uid(target.track === "audio2" ? "aud2" : "aud"),
         trim_start: Number((orig.trim_start + offset * orig.speed).toFixed(2)),
         duration: Number((item.duration - offset).toFixed(2)),
       };
-      project.audio_clips.splice(idx, 1, leftClip, rightClip);
-      selectedRef = { track: "audio", id: rightClip.id };
+      list.splice(idx, 1, leftClip, rightClip);
+      selectedRef = { track: target.track, id: rightClip.id };
     } else if (target.track === "visual") {
       const items = getEffectiveVisualClips();
       const idx = items.findIndex((it) => it.clip.id === target.id);
@@ -1654,12 +1770,13 @@
         project.visual_clips.splice(idx + 1, 0, copy);
         selectedRef = { track: "visual", id: copy.id };
       }
-    } else if (selectedRef.track === "audio") {
-      const idx = project.audio_clips.findIndex((c) => c.id === selectedRef.id);
+    } else if (isAudioTrack(selectedRef.track)) {
+      const list = getTrackClips(selectedRef.track);
+      const idx = list.findIndex((c) => c.id === selectedRef.id);
       if (idx !== -1) {
-        const copy = { ...cloneObj(project.audio_clips[idx]), id: uid("aud") };
-        project.audio_clips.splice(idx + 1, 0, copy);
-        selectedRef = { track: "audio", id: copy.id };
+        const copy = { ...cloneObj(list[idx]), id: uid(selectedRef.track === "audio2" ? "aud2" : "aud") };
+        list.splice(idx + 1, 0, copy);
+        selectedRef = { track: selectedRef.track, id: copy.id };
       }
     } else if (selectedRef.track === "text") {
       const idx = project.text_clips.findIndex((c) => c.id === selectedRef.id);
@@ -1683,6 +1800,8 @@
       project.visual_clips = project.visual_clips.filter((c) => c.id !== selectedRef.id);
     } else if (selectedRef.track === "audio") {
       project.audio_clips = project.audio_clips.filter((c) => c.id !== selectedRef.id);
+    } else if (selectedRef.track === "audio2") {
+      project.audio2_clips = (project.audio2_clips || []).filter((c) => c.id !== selectedRef.id);
     } else if (selectedRef.track === "text") {
       project.text_clips = project.text_clips.filter((c) => c.id !== selectedRef.id);
     }
@@ -1733,6 +1852,7 @@
       const auditionBtn = e.target.closest("[data-audition-id]");
       const delMedia = e.target.closest("[data-del-media]");
       const addAud = e.target.closest("[data-add-audio]");
+      const addAud2 = e.target.closest("[data-add-audio2]");
       const addVid = e.target.closest("[data-add-video]");
       const addImg = e.target.closest("[data-add-image]");
       const jumpUp = e.target.closest("[data-jump-upload]");
@@ -1778,7 +1898,8 @@
             if (
               selectedRef &&
               ((selectedRef.track === "visual" && !project.visual_clips.some((c) => c.id === selectedRef.id)) ||
-                (selectedRef.track === "audio" && !project.audio_clips.some((c) => c.id === selectedRef.id)))
+                (selectedRef.track === "audio" && !project.audio_clips.some((c) => c.id === selectedRef.id)) ||
+                (selectedRef.track === "audio2" && !(project.audio2_clips || []).some((c) => c.id === selectedRef.id)))
             ) {
               selectedRef = null;
             }
@@ -1792,16 +1913,20 @@
         } catch {
           window.showToast("Lỗi mạng khi xóa tệp.", "error");
         }
-      } else if (addAud) {
-        const asset = findMediaAsset("audio", addAud.dataset.addAudio);
+      } else if (addAud || addAud2) {
+        const targetTrack = addAud2 ? "audio2" : "audio";
+        const mediaId = addAud2 ? addAud2.dataset.addAudio2 : addAud.dataset.addAudio;
+        const asset = findMediaAsset("audio", mediaId);
         if (asset) {
           pushHistory();
           const clip = makeAudioClipFromTrack(asset);
-          project.audio_clips.push(clip);
-          selectedRef = { track: "audio", id: clip.id };
+          if (targetTrack === "audio2") clip.id = uid("aud2");
+          getTrackClips(targetTrack).push(clip);
+          selectedRef = { track: targetTrack, id: clip.id };
           saveProject();
           renderTimeline();
           renderInspector();
+          syncPreviewAtPlayhead();
         }
       } else if (addVid) {
         const asset = findMediaAsset("video", addVid.dataset.addVideo);
@@ -1963,7 +2088,7 @@
       selectedRef = { track, id };
       pushHistory();
 
-      const list = track === "text" ? project.text_clips : track === "visual" ? project.visual_clips : project.audio_clips;
+      const list = getTrackClips(track);
       const clip = list.find((c) => c.id === id);
       if (clip) {
         dragState = { type: "resize-clip", track, id, startX: e.clientX, origDuration: clip.duration };
@@ -2016,7 +2141,7 @@
     const targetClip = e.target.closest(`.clip-block[data-track="${draggingReorder.track}"]`);
     if (!targetClip || targetClip.dataset.clipId === draggingReorder.id) return;
 
-    const list = draggingReorder.track === "visual" ? project.visual_clips : project.audio_clips;
+    const list = getTrackClips(draggingReorder.track);
     const fromIdx = list.findIndex((c) => c.id === draggingReorder.id);
     const toIdx = list.findIndex((c) => c.id === targetClip.dataset.clipId);
     if (fromIdx !== -1 && toIdx !== -1) {
@@ -2085,12 +2210,12 @@
         renderInspector();
       }
     } else if (dragState.type === "resize-clip") {
-      const list = dragState.track === "text" ? project.text_clips : dragState.track === "visual" ? project.visual_clips : project.audio_clips;
+      const list = getTrackClips(dragState.track);
       const clip = list.find((c) => c.id === dragState.id);
       if (clip) {
         const dx = e.clientX - dragState.startX;
         let nextDur = Math.max(0.5, Number((dragState.origDuration + dx / pxPerSec).toFixed(2)));
-        if (dragState.track === "audio" && clip.source_duration > 0) {
+        if (isAudioTrack(dragState.track) && clip.source_duration > 0) {
           const maxAvail = Math.max(0.5, (clip.source_duration - clip.trim_start) / (clip.speed || 1));
           nextDur = Math.min(nextDur, Number(maxAvail.toFixed(2)));
         }
@@ -2142,8 +2267,8 @@
       saveProject();
       renderTimeline();
       if (e.target.type === "range") renderInspector();
-    } else if (selectedRef.track === "audio") {
-      const ac = project.audio_clips.find((c) => c.id === selectedRef.id);
+    } else if (isAudioTrack(selectedRef.track)) {
+      const ac = getTrackClips(selectedRef.track).find((c) => c.id === selectedRef.id);
       if (!ac) return;
       if (id === "ac-duration") ac.duration = Math.max(0.5, Number(val) || 0.5);
       else if (id === "ac-trim-start") ac.trim_start = Math.max(0, Number(val) || 0);
@@ -2217,7 +2342,7 @@
       syncPreviewAtPlayhead();
     } else if (moveBtn && selectedRef) {
       const delta = Number(moveBtn.dataset.moveClip);
-      const list = selectedRef.track === "visual" ? project.visual_clips : project.audio_clips;
+      const list = getTrackClips(selectedRef.track);
       const idx = list.findIndex((c) => c.id === selectedRef.id);
       const targetIdx = idx + delta;
       if (idx !== -1 && targetIdx >= 0 && targetIdx < list.length) {
@@ -2305,6 +2430,7 @@
     pushHistory();
     project.visual_clips = [];
     project.audio_clips = [];
+    project.audio2_clips = [];
     project.text_clips = [];
     selectedRef = null;
     playhead = 0;
@@ -2354,8 +2480,20 @@
     });
   }
 
+  if (chkAutoFitAudio2) {
+    chkAutoFitAudio2.checked = project.auto_fit_audio2 !== false;
+    chkAutoFitAudio2.addEventListener("change", () => {
+      pushHistory();
+      project.auto_fit_audio2 = chkAutoFitAudio2.checked;
+      saveProject();
+      renderTimeline();
+      syncPreviewAtPlayhead();
+    });
+  }
+
   let lastVisualTrackVol = (project.visual_track_volume ?? 0) > 0.001 ? project.visual_track_volume : 1.0;
   let lastAudioTrackVol = (project.audio_track_volume ?? 1.0) > 0.001 ? project.audio_track_volume : 1.0;
+  let lastAudio2TrackVol = (project.audio2_track_volume ?? 1.0) > 0.001 ? project.audio2_track_volume : 1.0;
 
   function bindTrackVolumeControls(sliderEl, muteBtnEl, propKey, getLast, setLast) {
     if (sliderEl) {
@@ -2406,6 +2544,13 @@
     "audio_track_volume",
     () => lastAudioTrackVol,
     (v) => { lastAudioTrackVol = v; }
+  );
+  bindTrackVolumeControls(
+    trackVolAudio2,
+    btnTrackMuteAudio2,
+    "audio2_track_volume",
+    () => lastAudio2TrackVol,
+    (v) => { lastAudio2TrackVol = v; }
   );
 
   const MIN_ZOOM_PX = 0.03;
@@ -2585,7 +2730,9 @@
 
   document.getElementById("btn-open-export")?.addEventListener("click", () => {
     if (exportSummaryLine) {
-      exportSummaryLine.textContent = `${project.visual_clips.length} Hình ảnh · ${project.audio_clips.length} Âm thanh · ${project.text_clips.length} Chữ · ${project.aspect_ratio} · Tổng ${fmtTimecode(getProjectTotalDuration(), false)}`;
+      const a2Count = (project.audio2_clips || []).length;
+      const audLabel = a2Count > 0 ? `${project.audio_clips.length} Nhạc + ${a2Count} Âm thanh 2` : `${project.audio_clips.length} Âm thanh`;
+      exportSummaryLine.textContent = `${project.visual_clips.length} Hình ảnh · ${audLabel} · ${project.text_clips.length} Chữ · ${project.aspect_ratio} · Tổng ${fmtTimecode(getProjectTotalDuration(), false)}`;
     }
     if (exportOutputFilename) exportOutputFilename.value = project.output_filename || "final_playlist_video.mp4";
     if (exportVideoMode) exportVideoMode.value = project.video_mode || "copy";

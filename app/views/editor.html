@@ -213,6 +213,7 @@
       </div>
 
       <audio id="preview-audio" class="hidden"></audio>
+      <audio id="preview-audio-2" class="hidden"></audio>
 
       <!-- CapCut Transport Bar -->
       <div class="h-13 shrink-0 border-t border-white/[0.08] bg-[#131823]/95 backdrop-blur px-4 py-2 flex items-center justify-between gap-3">
@@ -281,7 +282,7 @@
   </div>
 
   <!-- Bottom Multi-Track Timeline -->
-  <section class="h-64 shrink-0 border-t border-white/[0.09] bg-[#0d1118] flex flex-col select-none">
+  <section class="h-[300px] shrink-0 border-t border-white/[0.09] bg-[#0d1118] flex flex-col select-none">
     <!-- Timeline Toolbar -->
     <div class="h-11 shrink-0 border-b border-white/[0.07] bg-[#141a26] px-3.5 flex items-center justify-between gap-2 text-xs">
       <div class="flex items-center gap-1.5">
@@ -320,6 +321,10 @@
         <label class="ml-2 hidden md:inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 px-3 py-1.5 text-xs text-slate-200 cursor-pointer hover:border-cyan-400/40 transition" title="Tự động kéo dài hoặc lặp hình nền sao cho vừa khớp tổng thời gian các bài nhạc">
           <input id="chk-auto-fit-visual" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-cyan-500" />
           <span>Tự lặp nền khớp nhạc</span>
+        </label>
+        <label class="hidden xl:inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0b0e14]/80 px-3 py-1.5 text-xs text-slate-200 cursor-pointer hover:border-teal-400/40 transition" title="Tự động lặp âm thanh nền 2 (tiếng mưa, lửa trại...) cho vừa khớp tổng thời lượng">
+          <input id="chk-auto-fit-audio2" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-teal-400" />
+          <span>Tự lặp âm thanh 2</span>
         </label>
       </div>
 
@@ -369,7 +374,7 @@
           </div>
           <input id="track-vol-visual" type="range" min="0" max="2" step="0.05" value="0" class="studio-slider studio-slider-sm w-full" title="Âm lượng track Hình / Video (0% – 200%)" />
         </div>
-        <div class="h-14 px-2.5 py-1.5 flex flex-col justify-between text-xs text-emerald-300 font-medium" title="Danh sách nhạc phát nối tiếp">
+        <div class="h-14 border-b border-white/[0.05] px-2.5 py-1.5 flex flex-col justify-between text-xs text-emerald-300 font-medium" title="Danh sách nhạc phát nối tiếp">
           <div class="flex items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-[10px]"><i class="fa-solid fa-music"></i></span>
@@ -384,6 +389,21 @@
           </div>
           <input id="track-vol-audio" type="range" min="0" max="2" step="0.05" value="1" class="studio-slider studio-slider-sm w-full" title="Âm lượng track Nhạc nền (0% – 200%)" />
         </div>
+        <div class="h-14 px-2.5 py-1.5 flex flex-col justify-between text-xs text-teal-300 font-medium" title="Âm thanh nền phụ phát song song (tiếng mưa, lửa trại...)">
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-teal-500/15 border border-teal-500/25 text-[10px]"><i class="fa-solid fa-wave-square"></i></span>
+              <span class="truncate text-[11px]">Âm thanh 2</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" id="btn-track-mute-audio2" class="h-5 w-5 rounded flex items-center justify-center text-teal-300 hover:bg-white/[0.08] hover:text-white transition" title="Tắt / Bật âm thanh track Âm thanh 2">
+                <i id="icon-track-mute-audio2" class="fa-solid fa-volume-high text-[10px]"></i>
+              </button>
+              <span id="track-vol-audio2-label" class="font-mono text-[10px] text-teal-300 w-8 text-right">100%</span>
+            </div>
+          </div>
+          <input id="track-vol-audio2" type="range" min="0" max="2" step="0.05" value="1" class="studio-slider studio-slider-sm w-full" title="Âm lượng track Âm thanh 2 (0% – 200%)" />
+        </div>
       </div>
 
       <!-- Scrollable Tracks + Ruler + Playhead -->
@@ -392,7 +412,8 @@
           <div id="timeline-ruler" class="h-7 border-b border-white/[0.07] bg-[#131823] relative cursor-pointer"></div>
           <div id="track-text" class="h-11 border-b border-white/[0.05] relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
           <div id="track-visual" class="h-14 border-b border-white/[0.05] relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
-          <div id="track-audio" class="h-14 relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
+          <div id="track-audio" class="h-14 border-b border-white/[0.05] relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
+          <div id="track-audio2" class="h-14 relative flex items-center hover:bg-white/[0.02] transition-colors"></div>
 
           <!-- Glowing Playhead -->
           <div id="timeline-playhead" class="pointer-events-none absolute top-0 bottom-0 z-30 w-0.5 bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.85)]" style="left: 0px;">
