@@ -190,13 +190,35 @@
     };
   }
 
+  function reconcileProjectWithLibrary(targetProj) {
+    if (!targetProj || typeof targetProj !== "object") return false;
+    const videoIds = new Set((library.video_assets || []).map((v) => v.id));
+    const imageIds = new Set((library.image_assets || []).map((img) => img.id));
+    const audioIds = new Set((library.audio_tracks || []).map((t) => t.id));
+
+    const prevVisLen = Array.isArray(targetProj.visual_clips) ? targetProj.visual_clips.length : 0;
+    const prevAudLen = Array.isArray(targetProj.audio_clips) ? targetProj.audio_clips.length : 0;
+
+    targetProj.visual_clips = (targetProj.visual_clips || []).filter((vc) => {
+      if (!vc) return false;
+      return vc.media_type === "image" ? imageIds.has(vc.media_id) : videoIds.has(vc.media_id);
+    });
+    targetProj.audio_clips = (targetProj.audio_clips || []).filter((ac) => ac && audioIds.has(ac.media_id));
+
+    return targetProj.visual_clips.length !== prevVisLen || targetProj.audio_clips.length !== prevAudLen;
+  }
+
   function loadOrCreateProject() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
-          return { ...defaultProject(), ...parsed };
+          const proj = { ...defaultProject(), ...parsed };
+          if (reconcileProjectWithLibrary(proj)) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(proj));
+          }
+          return proj;
         }
       }
     } catch {
@@ -233,6 +255,7 @@
     if (!historyStack.length) return;
     redoStack.push(cloneObj(project));
     project = historyStack.pop();
+    reconcileProjectWithLibrary(project);
     selectedRef = null;
     saveProject();
     updateHistoryButtons();
@@ -244,6 +267,7 @@
     if (!redoStack.length) return;
     historyStack.push(cloneObj(project));
     project = redoStack.pop();
+    reconcileProjectWithLibrary(project);
     selectedRef = null;
     saveProject();
     updateHistoryButtons();
@@ -1691,6 +1715,19 @@
           }
           const stateRes = await fetch("/api/media/state");
           if (stateRes.ok) library = await stateRes.json();
+          if (reconcileProjectWithLibrary(project)) {
+            if (
+              selectedRef &&
+              ((selectedRef.track === "visual" && !project.visual_clips.some((c) => c.id === selectedRef.id)) ||
+                (selectedRef.track === "audio" && !project.audio_clips.some((c) => c.id === selectedRef.id)))
+            ) {
+              selectedRef = null;
+            }
+            saveProject();
+            renderTimeline();
+            renderInspector();
+            syncPreviewAtPlayhead();
+          }
           renderMediaBin();
           window.showToast(data.message || "Đã xóa tệp.", "success");
         } catch {
