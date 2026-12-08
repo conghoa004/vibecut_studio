@@ -291,14 +291,13 @@ class RenderService:
         return cat_label
 
     @staticmethod
-    def _can_use_timeline_stream_copy(project: TimelineProject) -> bool:
+    def _can_copy_video_stream(project: TimelineProject) -> bool:
+        """Return True when the video stream can be copied untouched (-c:v copy)."""
         if project.video_mode != VideoMode.COPY:
             return False
-        if project.visual_track_volume > 0.001 or abs(project.audio_track_volume - 1.0) > 0.001:
+        if project.visual_track_volume > 0.001:
             return False
-        if len(project.audio2_clips) > 0:
-            return False
-        if len(project.visual_clips) != 1 or len(project.audio_clips) == 0 or len(project.text_clips) > 0:
+        if len(project.visual_clips) != 1 or len(project.text_clips) > 0:
             return False
         if project.aspect_ratio != AspectRatio.RATIO_16_9 or project.resolution != ExportResolution.ORIGINAL:
             return False
@@ -317,6 +316,16 @@ class RenderService:
             or vc.fade_in > 0.001
             or vc.fade_out > 0.001
         ):
+            return False
+        return True
+
+    @staticmethod
+    def _can_use_timeline_stream_copy(project: TimelineProject) -> bool:
+        if not RenderService._can_copy_video_stream(project):
+            return False
+        if abs(project.audio_track_volume - 1.0) > 0.001:
+            return False
+        if len(project.audio2_clips) > 0 or len(project.audio_clips) == 0:
             return False
         for ac in project.audio_clips:
             if (
@@ -386,10 +395,11 @@ class RenderService:
             cursor += ac.duration
         chapters_text = "\n".join(chapter_lines)
 
+        copy_video_only = self._can_copy_video_stream(project)
         use_fast_copy = self._can_use_timeline_stream_copy(project)
-        resolved_encoder = "copy" if use_fast_copy else self._resolve_video_encoder(project.video_encoder)
+        resolved_encoder = "copy" if copy_video_only else self._resolve_video_encoder(project.video_encoder)
         loop_count = 0
-        if use_fast_copy:
+        if copy_video_only:
             vc = project.visual_clips[0]
             if vc.source_duration > 0:
                 loop_count = int(target_dur // vc.source_duration) + 2
@@ -417,7 +427,7 @@ class RenderService:
             video_filename=first_vis.title,
             output_filename=clean_output_name,
             chapters_filename=chapters_name,
-            video_mode=VideoMode.COPY if use_fast_copy else VideoMode.REENCODE,
+            video_mode=VideoMode.COPY if copy_video_only else VideoMode.REENCODE,
             video_encoder=resolved_encoder,
             audio_bitrate=project.audio_bitrate,
             started_at=datetime.now(),
@@ -435,7 +445,18 @@ class RenderService:
 
         worker = threading.Thread(
             target=self._run_timeline_worker,
-            args=(ffmpeg_bin, project, target_dur, chapters_text, clean_output_name, chapters_name, use_fast_copy, loop_count, resolved_encoder),
+            args=(
+                ffmpeg_bin,
+                project,
+                target_dur,
+                chapters_text,
+                clean_output_name,
+                chapters_name,
+                use_fast_copy,
+                copy_video_only,
+                loop_count,
+                resolved_encoder,
+            ),
             daemon=True,
         )
         worker.start()
@@ -451,6 +472,7 @@ class RenderService:
         output_filename: str,
         chapters_filename: str,
         use_fast_copy: bool,
+        copy_video_only: bool,
         loop_count: int,
         resolved_encoder: str,
     ) -> None:
@@ -492,6 +514,71 @@ class RenderService:
                     str(output_path.resolve()),
                 ]
                 self._append_log("Chế độ: Stream Copy Fast-Path (Giữ gốc 100%)")
+            elif copy_video_only:
+                vc = project.visual_clips[0]
+                video_path = safe_resolve_under(VIDEO_DIR, vc.media_id)
+                input_args: List[str] = ["-stream_loop", str(loop_count), "-i", str(video_path.resolve())]
+                filter_parts: List[str] = []
+
+                last_a_label = self._append_audio_track_filters(
+                    clips=project.audio_clips,
+                    start_inp_idx=1,
+                    track_vol=project.audio_track_volume,
+                    auto_fit=False,
+                    target_dur=target_dur,
+                    label_prefix="a",
+                    input_args=input_args,
+                    filter_parts=filter_parts,
+                )
+                aud1_inp_count = len(project.audio_clips) if (project.audio_clips and project.audio_track_volume > 0.001) else 0
+                last_a2_label = self._append_audio_track_filters(
+                    clips=project.audio2_clips,
+                    start_inp_idx=1 + aud1_inp_count,
+                    track_vol=project.audio2_track_volume,
+                    auto_fit=project.auto_fit_audio2,
+                    target_dur=target_dur,
+                    label_prefix="b",
+                    input_args=input_args,
+                    filter_parts=filter_parts,
+                )
+
+                map_args = ["-map", "0:v:0"]
+                audio_encode_args: List[str] = []
+                mix_inputs = [lbl for lbl in (last_a_label, last_a2_label) if lbl]
+                if len(mix_inputs) == 1:
+                    map_args.extend(["-map", mix_inputs[0]])
+                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
+                elif len(mix_inputs) >= 2:
+                    filter_parts.append(
+                        f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=longest:dropout_transition=0:normalize=0[a_mix]"
+                    )
+                    map_args.extend(["-map", "[a_mix]"])
+                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
+
+                fc_args: List[str] = []
+                if filter_parts:
+                    filter_graph_str = ";\n".join(filter_parts)
+                    if len(filter_graph_str) < 16000:
+                        fc_args = ["-filter_complex", filter_graph_str]
+                    else:
+                        filter_script_file.write_text(filter_graph_str, encoding="utf-8")
+                        fc_args = ["-/filter_complex", str(filter_script_file.resolve())]
+
+                cmd = [
+                    ffmpeg_bin,
+                    "-y",
+                    *input_args,
+                    *fc_args,
+                    *map_args,
+                    "-t", f"{target_dur:.3f}",
+                    "-c:v", "copy",
+                    *audio_encode_args,
+                    "-movflags", "+faststart",
+                    str(output_path.resolve()),
+                ]
+                self._append_log(
+                    f"Chế độ Hybrid Fast-Path (-c:v copy giữ gốc hình + Trộn Audio): AAC {project.audio_bitrate}"
+                )
             else:
                 width, height = self._resolve_canvas_size(project.aspect_ratio, project.resolution)
                 input_args: List[str] = []
