@@ -170,6 +170,14 @@
   const trackTextEl = document.getElementById("track-text");
   const trackVisualEl = document.getElementById("track-visual");
   const trackAudioEl = document.getElementById("track-audio");
+  const trackVolVisual = document.getElementById("track-vol-visual");
+  const trackVolVisualLabel = document.getElementById("track-vol-visual-label");
+  const btnTrackMuteVisual = document.getElementById("btn-track-mute-visual");
+  const iconTrackMuteVisual = document.getElementById("icon-track-mute-visual");
+  const trackVolAudio = document.getElementById("track-vol-audio");
+  const trackVolAudioLabel = document.getElementById("track-vol-audio-label");
+  const btnTrackMuteAudio = document.getElementById("btn-track-mute-audio");
+  const iconTrackMuteAudio = document.getElementById("icon-track-mute-audio");
   const timelinePlayhead = document.getElementById("timeline-playhead");
   const playheadHandle = document.getElementById("playhead-handle");
 
@@ -185,6 +193,8 @@
       text_clips: [],
       video_mode: "copy",
       video_encoder: "auto",
+      visual_track_volume: 0.0,
+      audio_track_volume: 1.0,
       audio_bitrate: "320k",
       output_filename: "final_playlist_video.mp4",
     };
@@ -1106,6 +1116,14 @@
           previewVideo.load();
         }
         previewVideo.playbackRate = vc.speed || 1.0;
+        const visTrackVol = Number(project.visual_track_volume ?? 0);
+        if (isMuted || visTrackVol <= 0.001) {
+          previewVideo.muted = true;
+          previewVideo.volume = 0;
+        } else {
+          previewVideo.muted = false;
+          previewVideo.volume = Math.min(1, Math.max(0, visTrackVol));
+        }
         const srcDur = vc.source_duration > 0 ? vc.source_duration : 10;
         const targetVideoTime = vc.trim_start + ((localOffset * (vc.speed || 1)) % srcDur);
         if (Math.abs((previewVideo.currentTime || 0) - targetVideoTime) > 0.35) {
@@ -1163,7 +1181,8 @@
         const targetAudTime = ac.trim_start + localOffset * (ac.speed || 1);
         previewAudio.playbackRate = ac.speed || 1.0;
 
-        let vol = isMuted ? 0 : Math.min(1, Math.max(0, ac.volume ?? 1.0));
+        const audTrackVol = Number(project.audio_track_volume ?? 1.0);
+        let vol = isMuted ? 0 : Math.max(0, (ac.volume ?? 1.0) * audTrackVol);
         if (ac.fade_in > 0 && localOffset < ac.fade_in) vol *= localOffset / ac.fade_in;
         else if (ac.fade_out > 0 && activeAud.duration - localOffset < ac.fade_out) {
           vol *= Math.max(0, (activeAud.duration - localOffset) / ac.fade_out);
@@ -1486,9 +1505,49 @@
     }
   }
 
+  function syncTrackVolumeUI() {
+    const vVol = Math.min(2, Math.max(0, Number(project.visual_track_volume ?? 0)));
+    const aVol = Math.min(2, Math.max(0, Number(project.audio_track_volume ?? 1.0)));
+
+    if (trackVolVisual) trackVolVisual.value = String(vVol);
+    if (trackVolVisualLabel) {
+      trackVolVisualLabel.textContent = `${Math.round(vVol * 100)}%`;
+      trackVolVisualLabel.className = `font-mono text-[10px] w-8 text-right ${vVol > 0.001 ? "text-indigo-300" : "text-slate-400"}`;
+    }
+    if (iconTrackMuteVisual && btnTrackMuteVisual) {
+      const muted = vVol <= 0.001;
+      iconTrackMuteVisual.className = muted
+        ? "fa-solid fa-volume-xmark text-[10px]"
+        : vVol < 0.5
+          ? "fa-solid fa-volume-low text-[10px]"
+          : "fa-solid fa-volume-high text-[10px]";
+      btnTrackMuteVisual.className = `h-5 w-5 rounded flex items-center justify-center hover:bg-white/[0.08] transition ${
+        muted ? "text-slate-400 hover:text-white" : "text-indigo-300 hover:text-indigo-200"
+      }`;
+    }
+
+    if (trackVolAudio) trackVolAudio.value = String(aVol);
+    if (trackVolAudioLabel) {
+      trackVolAudioLabel.textContent = `${Math.round(aVol * 100)}%`;
+      trackVolAudioLabel.className = `font-mono text-[10px] w-8 text-right ${aVol > 0.001 ? "text-emerald-300" : "text-rose-400"}`;
+    }
+    if (iconTrackMuteAudio && btnTrackMuteAudio) {
+      const muted = aVol <= 0.001;
+      iconTrackMuteAudio.className = muted
+        ? "fa-solid fa-volume-xmark text-[10px]"
+        : aVol < 0.5
+          ? "fa-solid fa-volume-low text-[10px]"
+          : "fa-solid fa-volume-high text-[10px]";
+      btnTrackMuteAudio.className = `h-5 w-5 rounded flex items-center justify-center hover:bg-white/[0.08] transition ${
+        muted ? "text-rose-400 hover:text-rose-300" : "text-emerald-300 hover:text-emerald-200"
+      }`;
+    }
+  }
+
   function renderAll() {
     updateRailTabStyles();
     renderMediaBin();
+    syncTrackVolumeUI();
     renderTimeline();
     renderInspector();
   }
@@ -2294,6 +2353,60 @@
       renderTimeline();
     });
   }
+
+  let lastVisualTrackVol = (project.visual_track_volume ?? 0) > 0.001 ? project.visual_track_volume : 1.0;
+  let lastAudioTrackVol = (project.audio_track_volume ?? 1.0) > 0.001 ? project.audio_track_volume : 1.0;
+
+  function bindTrackVolumeControls(sliderEl, muteBtnEl, propKey, getLast, setLast) {
+    if (sliderEl) {
+      let sliderHistorySaved = false;
+      sliderEl.addEventListener("pointerdown", () => {
+        sliderHistorySaved = false;
+      });
+      sliderEl.addEventListener("input", () => {
+        if (!sliderHistorySaved) {
+          pushHistory();
+          sliderHistorySaved = true;
+        }
+        const nextVal = Math.min(2, Math.max(0, Number(sliderEl.value) || 0));
+        if (nextVal > 0.001) setLast(nextVal);
+        project[propKey] = nextVal;
+        saveProject();
+        syncTrackVolumeUI();
+        syncPreviewAtPlayhead();
+      });
+    }
+    if (muteBtnEl) {
+      muteBtnEl.addEventListener("click", () => {
+        pushHistory();
+        const cur = Number(project[propKey] ?? 0);
+        if (cur > 0.001) {
+          setLast(cur);
+          project[propKey] = 0;
+        } else {
+          project[propKey] = getLast() > 0.001 ? getLast() : 1.0;
+        }
+        saveProject();
+        syncTrackVolumeUI();
+        syncPreviewAtPlayhead();
+      });
+    }
+  }
+
+  bindTrackVolumeControls(
+    trackVolVisual,
+    btnTrackMuteVisual,
+    "visual_track_volume",
+    () => lastVisualTrackVol,
+    (v) => { lastVisualTrackVol = v; }
+  );
+  bindTrackVolumeControls(
+    trackVolAudio,
+    btnTrackMuteAudio,
+    "audio_track_volume",
+    () => lastAudioTrackVol,
+    (v) => { lastAudioTrackVol = v; }
+  );
 
   const MIN_ZOOM_PX = 0.03;
   const MAX_ZOOM_PX = 60;

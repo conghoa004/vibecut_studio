@@ -220,8 +220,26 @@ class RenderService:
         return (int(round(base * 16 / 9 / 2) * 2), base)
 
     @staticmethod
+    def _probe_has_audio(path: Path, ffmpeg_bin: str) -> bool:
+        """Return True if the media file contains at least one audio stream."""
+        try:
+            res = subprocess.run(
+                [ffmpeg_bin, "-hide_banner", "-i", str(path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=8,
+            )
+            return bool(re.search(r"Stream #\d+:\d+.*Audio:", res.stderr or ""))
+        except Exception:
+            return False
+
+    @staticmethod
     def _can_use_timeline_stream_copy(project: TimelineProject) -> bool:
         if project.video_mode != VideoMode.COPY:
+            return False
+        if project.visual_track_volume > 0.001 or abs(project.audio_track_volume - 1.0) > 0.001:
             return False
         if len(project.visual_clips) != 1 or len(project.audio_clips) == 0 or len(project.text_clips) > 0:
             return False
@@ -420,6 +438,10 @@ class RenderService:
                 n_vis = len(project.visual_clips)
                 n_aud = len(project.audio_clips)
                 visual_elapsed = 0.0
+                vis_eff_durs: List[float] = []
+                vis_has_audio: List[bool] = []
+                vis_track_vol = project.visual_track_volume
+                aud_track_vol = project.audio_track_volume
                 has_animations = (
                     n_vis > 1
                     or len(project.text_clips) > 0
@@ -432,11 +454,13 @@ class RenderService:
                     if is_last and project.auto_fit_visual and n_aud > 0 and (visual_elapsed + eff_dur) < target_dur:
                         eff_dur = max(eff_dur, target_dur - visual_elapsed)
                     visual_elapsed += eff_dur
+                    vis_eff_durs.append(eff_dur)
 
                     if vc.media_type == "image":
                         img_path = safe_resolve_under(IMAGE_DIR, vc.media_id)
                         in_fps = project.fps if has_animations else 2
                         input_args.extend(["-loop", "1", "-framerate", str(in_fps), "-t", f"{eff_dur:.3f}", "-i", str(img_path.resolve())])
+                        vis_has_audio.append(False)
                         chain = [
                             f"[{i}:v]trim=duration={eff_dur:.3f},setpts=PTS-STARTPTS"
                         ]
@@ -448,6 +472,9 @@ class RenderService:
                             input_args.extend(["-stream_loop", str(v_loops), "-i", str(vid_path.resolve())])
                         else:
                             input_args.extend(["-i", str(vid_path.resolve())])
+                        vis_has_audio.append(
+                            vis_track_vol > 0.001 and self._probe_has_audio(vid_path, ffmpeg_bin)
+                        )
                         chain = [
                             f"[{i}:v]trim=start={vc.trim_start:.3f}:duration={eff_dur * vc.speed:.3f},setpts=(PTS-STARTPTS)/{vc.speed:.4f}"
                         ]
@@ -530,8 +557,9 @@ class RenderService:
                     ]
                     if abs(ac.speed - 1.0) > 0.001:
                         achain.append(f"atempo={ac.speed:.4f}")
-                    if abs(ac.volume - 1.0) > 0.001:
-                        achain.append(f"volume={ac.volume:.3f}")
+                    eff_aud_vol = ac.volume * aud_track_vol
+                    if abs(eff_aud_vol - 1.0) > 0.001:
+                        achain.append(f"volume={eff_aud_vol:.3f}")
                     if ac.fade_in > 0.01:
                         achain.append(f"afade=t=in:st=0:d={min(ac.fade_in, ac.duration):.3f}")
                     if ac.fade_out > 0.01 and ac.duration > ac.fade_out:
@@ -539,8 +567,38 @@ class RenderService:
                     achain.append("aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo")
                     filter_parts.append(",".join(achain) + f"[a{j}]")
 
+                last_va_label: Optional[str] = None
+                if vis_track_vol > 0.001 and any(vis_has_audio):
+                    for i, vc in enumerate(project.visual_clips):
+                        eff_dur = vis_eff_durs[i]
+                        if vis_has_audio[i]:
+                            vachain = [
+                                f"[{i}:a]atrim=start={vc.trim_start:.3f}:duration={eff_dur * vc.speed:.3f},asetpts=PTS-STARTPTS"
+                            ]
+                            if abs(vc.speed - 1.0) > 0.001:
+                                vachain.append(f"atempo={vc.speed:.4f}")
+                            if abs(vis_track_vol - 1.0) > 0.001:
+                                vachain.append(f"volume={vis_track_vol:.3f}")
+                            if vc.fade_in > 0.01:
+                                vachain.append(f"afade=t=in:st=0:d={min(vc.fade_in, eff_dur):.3f}")
+                            if vc.fade_out > 0.01 and eff_dur > vc.fade_out:
+                                vachain.append(f"afade=t=out:st={max(0.0, eff_dur - vc.fade_out):.3f}:d={vc.fade_out:.3f}")
+                            vachain.append("aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo")
+                            filter_parts.append(",".join(vachain) + f"[va{i}]")
+                        else:
+                            filter_parts.append(
+                                f"anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration={eff_dur:.3f},asetpts=PTS-STARTPTS[va{i}]"
+                            )
+                    if n_vis == 1:
+                        last_va_label = "[va0]"
+                    else:
+                        va_inputs = "".join(f"[va{i}]" for i in range(n_vis))
+                        filter_parts.append(f"{va_inputs}concat=n={n_vis}:v=0:a=1[va_cat]")
+                        last_va_label = "[va_cat]"
+
                 map_args = ["-map", last_v_label]
                 audio_encode_args: List[str] = []
+                last_a_label: Optional[str] = None
                 if n_aud > 0:
                     if n_aud == 1:
                         last_a_label = "[a0]"
@@ -548,7 +606,18 @@ class RenderService:
                         aud_inputs = "".join(f"[a{j}]" for j in range(n_aud))
                         filter_parts.append(f"{aud_inputs}concat=n={n_aud}:v=0:a=1[a_cat]")
                         last_a_label = "[a_cat]"
+
+                if last_va_label and last_a_label:
+                    filter_parts.append(
+                        f"{last_va_label}{last_a_label}amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a_mix]"
+                    )
+                    map_args.extend(["-map", "[a_mix]"])
+                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
+                elif last_a_label:
                     map_args.extend(["-map", last_a_label])
+                    audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
+                elif last_va_label:
+                    map_args.extend(["-map", last_va_label])
                     audio_encode_args = ["-c:a", "aac", "-b:a", project.audio_bitrate]
 
                 filter_graph_str = ";\n".join(filter_parts)
