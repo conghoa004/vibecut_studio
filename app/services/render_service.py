@@ -81,6 +81,29 @@ class RenderService:
         self._encoder_cache_bin: Optional[str] = None
         self._encoder_cache: Optional[dict] = None
 
+    @staticmethod
+    def _filter_complex_file_args(ffmpeg_bin: str, filter_script_file: Path) -> List[str]:
+        """Select filter-script syntax supported by the active FFmpeg version."""
+        try:
+            res = subprocess.run(
+                [ffmpeg_bin, "-version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
+            version_text = f"{res.stdout}\n{res.stderr}"
+            match = re.search(r"ffmpeg version\s+v?(\d+)\.(\d+)", version_text, re.IGNORECASE)
+            major_minor = tuple(map(int, match.groups())) if match else None
+        except Exception:
+            major_minor = None
+
+        script_path = str(filter_script_file.resolve())
+        if major_minor is None or major_minor < (7, 0):
+            return ["-filter_complex_script", script_path]
+        return ["-/filter_complex", script_path]
+
     def detect_available_encoders(self) -> dict:
         """Detect working hardware GPU encoders and return capability info."""
         ffmpeg_bin = detect_ffmpeg_binary()
@@ -562,7 +585,7 @@ class RenderService:
                         fc_args = ["-filter_complex", filter_graph_str]
                     else:
                         filter_script_file.write_text(filter_graph_str, encoding="utf-8")
-                        fc_args = ["-/filter_complex", str(filter_script_file.resolve())]
+                        fc_args = self._filter_complex_file_args(ffmpeg_bin, filter_script_file)
 
                 cmd = [
                     ffmpeg_bin,
@@ -764,7 +787,7 @@ class RenderService:
                     fc_args = ["-filter_complex", filter_graph_str]
                 else:
                     filter_script_file.write_text(filter_graph_str, encoding="utf-8")
-                    fc_args = ["-/filter_complex", str(filter_script_file.resolve())]
+                    fc_args = self._filter_complex_file_args(ffmpeg_bin, filter_script_file)
 
                 enc_spec = ENCODER_SPECS.get(resolved_encoder, ENCODER_SPECS["libx264"])
                 cmd = [
